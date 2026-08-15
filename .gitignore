@@ -1,0 +1,8 @@
+# API keys and local launch scripts
+run.bat
+.env
+.env.*
+
+# Build artifacts
+*.exe
+/ai-chat
