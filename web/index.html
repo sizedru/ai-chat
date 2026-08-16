@@ -4,11 +4,44 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LLM Lab — исследовательский чат</title>
+  <script>
+    document.documentElement.dataset.theme = localStorage.getItem('llm-lab-theme') || 'light';
+  </script>
   <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
   <style>
-    :root {
+    :root, [data-theme="light"] {
+      --bg: #f3eee6;
+      --bg-glow: #f8f1e4;
+      --surface: #fffaf3;
+      --surface2: #ffffff;
+      --border: #e5d8c6;
+      --text: #2b241c;
+      --text-muted: #7a7064;
+      --accent: #c45c26;
+      --accent-hover: #a84b1c;
+      --accent-soft: #f3ddcc;
+      --user-bg: #efe0cc;
+      --assistant-bg: #fffdf9;
+      --danger: #c23b2e;
+      --success: #2d8a5e;
+      --warn: #c4921a;
+      --lamp: #d9a017;
+      --lamp-bg: #fff4d0;
+      --lamp-border: #e0c36a;
+      --rail: #c8bbaa;
+      --code-bg: #f0e8db;
+      --log-bg: #faf6ef;
+      --pop-bg: #fffdf9;
+      --shadow: 0 10px 28px rgba(80, 52, 24, 0.10);
+      --shadow-soft: 0 1px 2px rgba(80, 52, 24, 0.05), 0 8px 24px rgba(80, 52, 24, 0.06);
+      --thumb: #c4b6a4;
+      --thumb-hover: #a8947c;
+      --header-bg: rgba(255, 250, 243, 0.88);
+    }
+    [data-theme="dark"] {
       --bg: #0f0f12;
+      --bg-glow: #141418;
       --surface: #1a1a1f;
       --surface2: #242429;
       --border: #2e2e35;
@@ -16,30 +49,50 @@
       --text-muted: #9898a6;
       --accent: #7c5cff;
       --accent-hover: #9478ff;
+      --accent-soft: #2a2150;
       --user-bg: #2a2150;
       --assistant-bg: #1e1e24;
       --danger: #ff5c5c;
       --success: #3dd68c;
       --warn: #f5c14a;
       --lamp: #f5c14a;
+      --lamp-bg: #2a2410;
+      --lamp-border: #8a7428;
       --rail: #3a3a44;
+      --code-bg: #0d0d10;
+      --log-bg: #141418;
+      --pop-bg: #2a2a32;
+      --shadow: 0 10px 32px rgba(0, 0, 0, 0.45);
+      --shadow-soft: 0 1px 0 rgba(255,255,255,0.03);
+      --thumb: #6b6b78;
+      --thumb-hover: #8a8a98;
+      --header-bg: rgba(26, 26, 31, 0.92);
     }
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body { height: 100%; }
+    html { color-scheme: light; }
+    html[data-theme="dark"] { color-scheme: dark; }
     body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: var(--bg);
+      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Segoe UI", serif;
+      background:
+        radial-gradient(1200px 480px at 12% -10%, var(--bg-glow), transparent 60%),
+        radial-gradient(900px 420px at 90% 110%, var(--accent-soft), transparent 55%),
+        var(--bg);
       color: var(--text);
       display: flex;
       flex-direction: column;
       font-size: 17px;
     }
-    button, select, input, textarea { font: inherit; color: inherit; }
+    html[data-theme="dark"] body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+    button, select, input, textarea { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+    textarea#input { font-family: inherit; }
+    button, select, input { font-size: inherit; color: inherit; }
     button { cursor: pointer; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     header {
-      padding: 10px 14px;
-      background: var(--surface);
+      padding: 10px 16px;
+      background: var(--header-bg);
+      backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
       display: flex;
       flex-wrap: wrap;
@@ -62,12 +115,14 @@
     .ctrl, select.ctrl {
       background: var(--surface2);
       border: 1px solid var(--border);
-      border-radius: 8px;
+      border-radius: 10px;
       padding: 6px 10px;
       font-size: 0.82rem;
+      box-shadow: 0 1px 0 rgba(255,255,255,0.6) inset;
     }
+    [data-theme="dark"] .ctrl, [data-theme="dark"] select.ctrl { box-shadow: none; }
     button.ctrl { background: var(--surface2); }
-    button.ctrl:hover:not(:disabled) { border-color: var(--accent); }
+    button.ctrl:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.primary:hover:not(:disabled) { background: var(--accent-hover); }
     button.ghost { background: transparent; border: 1px solid var(--border); }
@@ -110,17 +165,17 @@
       gap: 22px;
       scrollbar-gutter: stable;
       scrollbar-width: thin;
-      scrollbar-color: #7a7a88 transparent;
+      scrollbar-color: var(--thumb) transparent;
     }
     #chat::-webkit-scrollbar { width: 11px; }
     #chat::-webkit-scrollbar-track { background: transparent; }
     #chat::-webkit-scrollbar-thumb {
-      background: #6b6b78;
+      background: var(--thumb);
       border-radius: 99px;
       border: 3px solid var(--bg);
       background-clip: padding-box;
     }
-    #chat::-webkit-scrollbar-thumb:hover { background: #8a8a98; background-clip: padding-box; }
+    #chat::-webkit-scrollbar-thumb:hover { background: var(--thumb-hover); background-clip: padding-box; }
     .empty {
       margin: auto;
       text-align: center;
@@ -154,7 +209,7 @@
       color: var(--text-muted);
     }
     .icon-btn:hover { border-color: var(--accent); color: var(--text); }
-    .icon-btn.lamp.on { color: var(--lamp); border-color: #8a7428; background: #2a2410; }
+    .icon-btn.lamp.on { color: var(--lamp); border-color: var(--lamp-border); background: var(--lamp-bg); }
     .icon-btn.danger:hover { border-color: var(--danger); color: var(--danger); }
     .turn-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
     .msg { display: flex; flex-direction: column; gap: 4px; }
@@ -180,9 +235,18 @@
       overflow-x: auto;
       max-width: 100%;
     }
-    .msg.user .bubble { background: var(--user-bg); border-bottom-right-radius: 4px; }
-    .msg.assistant .bubble { background: var(--assistant-bg); border: 1px solid var(--border); border-bottom-left-radius: 4px; }
-    .bubble pre { background: #0d0d10; padding: 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0; font-size: 0.85rem; }
+    .msg.user .bubble {
+      background: var(--user-bg);
+      border-bottom-right-radius: 4px;
+      box-shadow: var(--shadow-soft);
+    }
+    .msg.assistant .bubble {
+      background: var(--assistant-bg);
+      border: 1px solid var(--border);
+      border-bottom-left-radius: 4px;
+      box-shadow: var(--shadow-soft);
+    }
+    .bubble pre { background: var(--code-bg); padding: 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0; font-size: 0.85rem; }
     .bubble code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.88em; }
     .bubble p { margin: 0.4em 0; }
     .bubble p:first-child { margin-top: 0; }
@@ -193,7 +257,7 @@
       margin-bottom: 10px;
       border: 1px solid var(--border);
       border-radius: 10px;
-      background: #16161b;
+      background: var(--log-bg);
     }
     details.reasoning > summary {
       cursor: pointer;
@@ -216,7 +280,7 @@
     .stats { font-size: 0.72rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 8px; }
     .stats b { color: var(--text); font-weight: 600; }
     .logs {
-      background: #141418;
+      background: var(--log-bg);
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 0 12px 12px;
@@ -248,7 +312,7 @@
     .kv .v { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
     .explain { color: var(--text-muted); font-size: 0.75rem; }
     pre.raw {
-      background: #0d0d10; padding: 10px; border-radius: 8px;
+      background: var(--code-bg); padding: 10px; border-radius: 8px;
       overflow: auto; max-height: 280px; font-size: 0.75rem; line-height: 1.4;
       font-family: ui-monospace, "SF Mono", Consolas, monospace;
     }
@@ -284,20 +348,20 @@
       width: 100%;
       height: 2px;
       border-radius: 2px;
-      background: #7a7a88;
+      background: var(--rail);
     }
     .rail-tick.q::after { height: 3px; background: var(--accent); }
     .rail-tick.off::after { opacity: .35; }
-    .rail-tick:hover::after { background: #fff; }
+    .rail-tick:hover::after { background: var(--text); }
     #stagePop {
       position: fixed;
       z-index: 40;
       max-width: 340px;
-      background: #2a2a32;
+      background: var(--pop-bg);
       border: 1px solid var(--border);
       border-radius: 16px;
       padding: 10px 14px 12px;
-      box-shadow: 0 10px 32px rgba(0,0,0,.45);
+      box-shadow: var(--shadow);
       line-height: 1.4;
       pointer-events: none;
     }
@@ -306,27 +370,32 @@
     #stagePop .pop-text { font-size: 0.95rem; }
     footer {
       padding: 10px 16px 16px;
-      background: var(--surface);
+      background: var(--header-bg);
+      backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
     }
     .input-row { max-width: 1180px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
     textarea#input {
       flex: 1; background: var(--surface2); border: 1px solid var(--border);
-      border-radius: 14px; padding: 12px 16px; resize: none;
+      border-radius: 16px; padding: 12px 16px; resize: none;
       min-height: 52px; max-height: 180px; line-height: 1.45; outline: none;
       font-size: 1.05rem;
+      box-shadow: var(--shadow-soft);
     }
-    textarea#input:focus { border-color: var(--accent); }
+    textarea#input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
     button#send {
       width: 48px; height: 48px; border: none; border-radius: 14px;
       background: var(--accent); color: #fff; display: grid; place-items: center; flex-shrink: 0;
+      box-shadow: 0 6px 16px rgba(196, 92, 38, 0.28);
     }
+    [data-theme="dark"] button#send { box-shadow: none; }
     button#send:hover:not(:disabled) { background: var(--accent-hover); }
     .foot-hint { max-width: 1180px; margin: 8px auto 0; font-size: 0.78rem; color: var(--text-muted); text-align: center; }
     .toast {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      background: #2a2a32; border: 1px solid var(--border); padding: 8px 14px;
+      background: var(--pop-bg); border: 1px solid var(--border); padding: 8px 14px;
       border-radius: 10px; font-size: 0.8rem; z-index: 20; display: none;
+      box-shadow: var(--shadow);
     }
     @media (max-width: 720px) {
       #chat { padding: 12px 10px; }
@@ -350,6 +419,7 @@
       <button class="ctrl" id="exportTxt">Текст</button>
       <label class="ctrl" style="cursor:pointer">Открыть<input id="importFile" type="file" accept=".json,application/json" hidden /></label>
     </div>
+    <button class="ctrl" id="themeToggle" title="Светлая / тёмная тема" aria-label="Тема">☀</button>
     <div class="status" id="status"><span class="dot"></span><span id="statusText">проверка…</span></div>
   </header>
 
@@ -1268,6 +1338,18 @@ $('importFile').addEventListener('change', (e) => {
   e.target.value = '';
 });
 $('chatList').addEventListener('change', (e) => switchChat(e.target.value));
+function syncThemeButton() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  $('themeToggle').textContent = dark ? '☾' : '☀';
+  $('themeToggle').title = dark ? 'Включить светлую тему' : 'Включить тёмную тему';
+}
+$('themeToggle').addEventListener('click', () => {
+  const next = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = next;
+  localStorage.setItem('llm-lab-theme', next);
+  syncThemeButton();
+});
+syncThemeButton();
 $('refreshModels').addEventListener('click', loadModels);
 $('model').addEventListener('change', () => { current().model = $('model').value; saveStore(); updateHints(); });
 $('chatTitle').addEventListener('input', () => { titleTouched = true; current().titleTouched = true; current().title = $('chatTitle').value; saveStore(); renderChatList(); });
