@@ -30,8 +30,9 @@ var (
 	model     = getEnv("MODEL", "grok-4.6")
 	port      = getEnv("PORT", "8080")
 	sysPrompt   = getEnv("SYSTEM_PROMPT", "Ты полезный, умный и дружелюбный AI-ассистент. Отвечай на языке пользователя. Будь кратким, когда это уместно, и подробным, когда нужно. Используй markdown для форматирования.")
-	httpClient  = &http.Client{Timeout: 0}
-	socksDisplay string
+	httpClient       = &http.Client{Timeout: 0}
+	socksDisplay     string
+	envExtraHeaders  map[string]string
 )
 
 func getEnv(key, fallback string) string {
@@ -56,6 +57,15 @@ func main() {
 	}
 	httpClient = client
 	socksDisplay = display
+	envExtraHeaders = loadEnvExtraHeaders()
+	if n := len(envExtraHeaders); n > 0 {
+		names := make([]string, 0, n)
+		for k := range envExtraHeaders {
+			names = append(names, k)
+		}
+		sort.Strings(names)
+		log.Printf("   Заголовки: %s", strings.Join(names, ", "))
+	}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleIndex)
@@ -103,7 +113,7 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		"status":              "ok",
 		"model":               model,
 		"baseURL":             baseURL,
-		"hasKey":              apiKey != "",
+		"hasKey":              hasProviderCreds(),
 		"defaultSystemPrompt": sysPrompt,
 		"proxy":               socksDisplay,
 		"proxyEnabled":        socksDisplay != "",
@@ -125,8 +135,10 @@ type ChatRequest struct {
 	FrequencyPenalty *float64        `json:"frequency_penalty"`
 	PresencePenalty  *float64        `json:"presence_penalty"`
 	Seed             *int            `json:"seed"`
-	Stop             []string        `json:"stop"`
-	Extra            json.RawMessage `json:"extra"`
+	Stop             []string            `json:"stop"`
+	Extra            json.RawMessage     `json:"extra"`
+	Headers          map[string]string   `json:"headers"`
+	ReasoningEffort  string              `json:"reasoning_effort"`
 }
 
 func handleModels(w http.ResponseWriter, r *http.Request) {
@@ -134,7 +146,7 @@ func handleModels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if apiKey == "" {
+	if !hasProviderCreds() {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"models": []map[string]any{{"id": model, "owned_by": "env"}},
 			"error":  "API key not configured",
@@ -151,7 +163,7 @@ func handleModels(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
 		return
 	}
-	applyAuth(req)
+	applyAuth(req, nil)
 
 	resp, err := httpClient.Do(req)
 	if err != nil {
@@ -234,14 +246,13 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	if apiKey == "" {
-		http.Error(w, `{"error":"API key not configured. Set XAI_API_KEY or OPENAI_API_KEY"}`, http.StatusInternalServerError)
-		return
-	}
-
 	var req ChatRequest
 	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
+		return
+	}
+	if !hasProviderCreds() && len(req.Headers) == 0 {
+		http.Error(w, `{"error":"API key not configured. Set XAI_API_KEY, OPENAI_API_KEY, OPENCODEX_API_KEY or OPENAI_EXTRA_HEADERS"}`, http.StatusInternalServerError)
 		return
 	}
 	if len(req.Messages) == 0 {
@@ -285,6 +296,9 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	if req.Stream {
 		body["stream_options"] = map[string]any{"include_usage": true}
 	}
+	if s := strings.TrimSpace(req.ReasoningEffort); s != "" {
+		body["reasoning_effort"] = s
+	}
 	if len(req.Extra) > 0 && string(req.Extra) != "null" {
 		var extra map[string]any
 		if err := json.Unmarshal(req.Extra, &extra); err != nil {
@@ -298,23 +312,25 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 			body[k] = v
 		}
 	}
+	reasonNotes := applyReasoningForProvider(body)
 
 	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 
 	if req.Stream {
-		streamChat(w, ctx, body)
+		streamChat(w, ctx, body, req.Headers, reasonNotes)
 		return
 	}
 
 	started := time.Now()
-	resp, raw, hdrs, status, err := providerJSON(ctx, body)
+	resp, raw, hdrs, status, err := providerJSON(ctx, body, req.Headers)
 	meta := map[string]any{
 		"status":     status,
 		"latency_ms": time.Since(started).Milliseconds(),
 		"headers":    hdrs,
 		"request":    sanitizeRequest(body),
 		"raw":        raw,
+		"notes":      reasonNotes,
 	}
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "meta": meta})
@@ -337,7 +353,7 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any) {
+func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any, extraHdr map[string]string, extraNotes []string) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -359,7 +375,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 	}
 
 	started := time.Now()
-	resp, usedStreamOptions, err := providerStream(ctx, body, true)
+	resp, usedStreamOptions, err := providerStream(ctx, body, true, extraHdr)
 	if err != nil {
 		log.Printf("Stream error: %v", err)
 		writeEvent(map[string]any{"error": err.Error()})
@@ -369,7 +385,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 	}
 	defer resp.Body.Close()
 
-	notes := []string{}
+	notes := append([]string{}, extraNotes...)
 	if !usedStreamOptions {
 		notes = append(notes, "Провайдер не принял stream_options.include_usage — повторили запрос без него. Счётчики токенов могут прийти неполными.")
 	}
@@ -456,12 +472,8 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 				if c, ok := delta["content"].(string); ok && c != "" {
 					writeEvent(map[string]any{"type": "delta", "content": c})
 				}
-				// Some providers put reasoning in a separate field.
-				if c, ok := delta["reasoning_content"].(string); ok && c != "" {
-					writeEvent(map[string]any{"type": "reasoning", "content": c})
-				}
-				if c, ok := delta["reasoning"].(string); ok && c != "" {
-					writeEvent(map[string]any{"type": "reasoning", "content": c})
+				for _, piece := range reasoningPieces(delta) {
+					writeEvent(map[string]any{"type": "reasoning", "content": piece})
 				}
 			}
 		}
@@ -496,7 +508,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 	flusher.Flush()
 }
 
-func providerStream(ctx context.Context, body map[string]any, tryUsage bool) (*http.Response, bool, error) {
+func providerStream(ctx context.Context, body map[string]any, tryUsage bool, extraHdr map[string]string) (*http.Response, bool, error) {
 	payload := cloneMap(body)
 	if tryUsage {
 		payload["stream_options"] = map[string]any{"include_usage": true}
@@ -511,7 +523,7 @@ func providerStream(ctx context.Context, body map[string]any, tryUsage bool) (*h
 	if err != nil {
 		return nil, tryUsage, err
 	}
-	applyAuth(req)
+	applyAuth(req, extraHdr)
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "text/event-stream")
 
@@ -522,12 +534,12 @@ func providerStream(ctx context.Context, body map[string]any, tryUsage bool) (*h
 	if tryUsage && resp.StatusCode == http.StatusBadRequest {
 		io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
-		return providerStream(ctx, body, false)
+		return providerStream(ctx, body, false, extraHdr)
 	}
 	return resp, tryUsage, nil
 }
 
-func providerJSON(ctx context.Context, body map[string]any) (map[string]any, json.RawMessage, map[string]string, int, error) {
+func providerJSON(ctx context.Context, body map[string]any, extraHdr map[string]string) (map[string]any, json.RawMessage, map[string]string, int, error) {
 	rawReq, err := json.Marshal(body)
 	if err != nil {
 		return nil, nil, nil, 0, err
@@ -536,7 +548,7 @@ func providerJSON(ctx context.Context, body map[string]any) (map[string]any, jso
 	if err != nil {
 		return nil, nil, nil, 0, err
 	}
-	applyAuth(req)
+	applyAuth(req, extraHdr)
 	req.Header.Set("Content-Type", "application/json")
 
 	resp, err := httpClient.Do(req)
@@ -598,8 +610,10 @@ func extractError(ev map[string]any) string {
 	return ""
 }
 
-func applyAuth(req *http.Request) {
-	req.Header.Set("Authorization", "Bearer "+apiKey)
+func applyAuth(req *http.Request, extra map[string]string) {
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
+	}
 	req.Header.Set("User-Agent", "go-web-ai-chat/research")
 	if v := os.Getenv("OPENAI_HTTP_REFERER"); v != "" {
 		req.Header.Set("HTTP-Referer", v)
@@ -607,6 +621,70 @@ func applyAuth(req *http.Request) {
 	if v := os.Getenv("OPENAI_X_TITLE"); v != "" {
 		req.Header.Set("X-Title", v)
 	}
+	if v := getEnv("OPENCODEX_API_KEY", getEnv("OCX_API_KEY", "")); v != "" {
+		req.Header.Set("x-opencodex-api-key", v)
+	}
+	for k, v := range envExtraHeaders {
+		if !allowedOutgoingHeader(k) {
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+	for k, v := range extra {
+		if !allowedOutgoingHeader(k) {
+			continue
+		}
+		req.Header.Set(k, v)
+	}
+}
+
+func hasProviderCreds() bool {
+	if apiKey != "" {
+		return true
+	}
+	if getEnv("OPENCODEX_API_KEY", getEnv("OCX_API_KEY", "")) != "" {
+		return true
+	}
+	return len(envExtraHeaders) > 0
+}
+
+func allowedOutgoingHeader(name string) bool {
+	switch strings.ToLower(strings.TrimSpace(name)) {
+	case "", "host", "content-length", "connection", "transfer-encoding", "upgrade", "trailer":
+		return false
+	default:
+		return true
+	}
+}
+
+func loadEnvExtraHeaders() map[string]string {
+	out := map[string]string{}
+	raw := strings.TrimSpace(os.Getenv("OPENAI_EXTRA_HEADERS"))
+	if raw == "" {
+		return out
+	}
+	var asMap map[string]string
+	if err := json.Unmarshal([]byte(raw), &asMap); err == nil {
+		for k, v := range asMap {
+			if allowedOutgoingHeader(k) && strings.TrimSpace(v) != "" {
+				out[http.CanonicalHeaderKey(k)] = v
+			}
+		}
+		return out
+	}
+	// "Name: value; Other: value"
+	chunks := strings.FieldsFunc(raw, func(r rune) bool { return r == ';' || r == '\n' })
+	for _, chunk := range chunks {
+		k, v, ok := strings.Cut(chunk, ":")
+		if !ok {
+			continue
+		}
+		k, v = strings.TrimSpace(k), strings.TrimSpace(v)
+		if allowedOutgoingHeader(k) && v != "" {
+			out[http.CanonicalHeaderKey(k)] = v
+		}
+	}
+	return out
 }
 
 func sanitizeRequest(body map[string]any) map[string]any {
@@ -662,6 +740,209 @@ func mergeChoiceFields(dst, ch map[string]any) {
 			continue
 		}
 		dst[k] = v
+	}
+}
+
+func reasoningEffortOf(body map[string]any) string {
+	if s, ok := body["reasoning_effort"].(string); ok && strings.TrimSpace(s) != "" {
+		return normalizeEffort(strings.TrimSpace(s))
+	}
+	if m, ok := body["reasoning"].(map[string]any); ok {
+		if s, ok := m["effort"].(string); ok && strings.TrimSpace(s) != "" {
+			return strings.TrimSpace(s)
+		}
+	}
+	return ""
+}
+
+func isClaudeModel(model string) bool {
+	m := strings.ToLower(model)
+	return strings.Contains(m, "claude") || strings.Contains(m, "anthropic") || strings.Contains(m, "fable") || strings.Contains(m, "mythos")
+}
+
+func isClaudeAdaptiveHiddenCoT(model string) bool {
+	m := strings.ToLower(model)
+	m = strings.ReplaceAll(m, ".", "-")
+	if strings.Contains(m, "fable") || strings.Contains(m, "mythos") {
+		return true
+	}
+	for _, p := range []string{
+		"opus-4-6", "opus-4-7", "opus-4-8", "opus-5",
+		"sonnet-4-6", "sonnet-5",
+	} {
+		if strings.Contains(m, p) {
+			return true
+		}
+	}
+	return false
+}
+
+func normalizeEffort(s string) string {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "extra", "x-high":
+		return "xhigh"
+	default:
+		return strings.ToLower(strings.TrimSpace(s))
+	}
+}
+
+func effortBudget(effort string) int {
+	switch strings.ToLower(effort) {
+	case "none", "off", "minimal", "min":
+		return 1024
+	case "low":
+		return 2048
+	case "medium":
+		return 8192
+	case "high":
+		return 16384
+	case "max", "xhigh", "x-high":
+		return 32768
+	default:
+		return 8192
+	}
+}
+
+func asInt(v any) (int, bool) {
+	switch n := v.(type) {
+	case int:
+		return n, true
+	case int32:
+		return int(n), true
+	case int64:
+		return int(n), true
+	case float64:
+		return int(n), true
+	default:
+		return 0, false
+	}
+}
+
+// Claude / OpenRouter ignore top-level reasoning_effort. Send their shapes too.
+func applyReasoningForProvider(body map[string]any) []string {
+	effort := reasoningEffortOf(body)
+	if effort == "" {
+		return nil
+	}
+	body["reasoning_effort"] = effort
+
+	reasoning, _ := body["reasoning"].(map[string]any)
+	if reasoning == nil {
+		reasoning = map[string]any{}
+		body["reasoning"] = reasoning
+	}
+	if _, ok := reasoning["effort"]; !ok {
+		reasoning["effort"] = effort
+	}
+	off := effort == "none" || effort == "off"
+	if !off {
+		if _, ok := reasoning["enabled"]; !ok {
+			reasoning["enabled"] = true
+		}
+	}
+
+	model, _ := body["model"].(string)
+	if !isClaudeModel(model) {
+		return nil
+	}
+
+	oc, _ := body["output_config"].(map[string]any)
+	if oc == nil {
+		oc = map[string]any{}
+		body["output_config"] = oc
+	}
+	if _, ok := oc["effort"]; !ok {
+		oc["effort"] = effort
+	}
+
+	// Fable/Mythos: thinking is always-on adaptive. budget_tokens / type=enabled
+	// is a 400 on Anthropic; raw CoT is never returned. Effort is the dial.
+	if isClaudeAdaptiveHiddenCoT(model) {
+		delete(body, "thinking")
+		if !off {
+			body["thinking"] = map[string]any{"type": "adaptive"}
+		}
+		return []string{"Эта Claude (Opus 4.6+/4.8, Fable, Mythos…): thinking adaptive, сырую цепочку API обычно не отдаёт. Уровень из списка = output_config.effort (глубина ответа), не блок «Рассуждение». У Sonnet/Opus 4.5 и старше thinking с budget ещё бывает виден."}
+	}
+
+	if _, hasThinking := body["thinking"]; hasThinking || off {
+		return nil
+	}
+	budget := effortBudget(effort)
+	body["thinking"] = map[string]any{
+		"type":          "enabled",
+		"budget_tokens": budget,
+	}
+	if cur, ok := asInt(body["max_tokens"]); !ok || cur <= budget {
+		body["max_tokens"] = budget + 4096
+	}
+	return nil
+}
+
+func reasoningPieces(delta map[string]any) []string {
+	var out []string
+	add := func(s string) {
+		if s != "" {
+			out = append(out, s)
+		}
+	}
+	if c, ok := delta["reasoning_content"].(string); ok {
+		add(c)
+	}
+	switch r := delta["reasoning"].(type) {
+	case string:
+		add(r)
+	case map[string]any:
+		if c, ok := r["content"].(string); ok {
+			add(c)
+		}
+		if c, ok := r["text"].(string); ok {
+			add(c)
+		}
+	}
+	if c, ok := delta["thinking"].(string); ok {
+		add(c)
+	}
+	if c, ok := delta["reasoning_text"].(string); ok {
+		add(c)
+	}
+	collectReasoningDetails(delta["reasoning_details"], &out)
+	// Anthropic / some gateways stream content as typed parts.
+	if parts, ok := delta["content"].([]any); ok {
+		for _, p := range parts {
+			pm, _ := p.(map[string]any)
+			if pm == nil {
+				continue
+			}
+			typ, _ := pm["type"].(string)
+			if typ == "thinking" || typ == "reasoning" || strings.Contains(typ, "thinking") {
+				if t, ok := pm["thinking"].(string); ok {
+					add(t)
+				}
+				if t, ok := pm["text"].(string); ok {
+					add(t)
+				}
+			}
+		}
+	}
+	return out
+}
+
+func collectReasoningDetails(v any, out *[]string) {
+	arr, ok := v.([]any)
+	if !ok {
+		return
+	}
+	for _, item := range arr {
+		m, _ := item.(map[string]any)
+		if m == nil {
+			continue
+		}
+		for _, k := range []string{"text", "content", "thinking", "summary"} {
+			if s, ok := m[k].(string); ok && s != "" {
+				*out = append(*out, s)
+			}
+		}
 	}
 }
 

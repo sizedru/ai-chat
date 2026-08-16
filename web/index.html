@@ -4,6 +4,9 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>LLM Lab — исследовательский чат</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet" />
   <script>
     document.documentElement.dataset.theme = localStorage.getItem('llm-lab-theme') || 'light';
   </script>
@@ -73,7 +76,7 @@
     html { color-scheme: light; }
     html[data-theme="dark"] { color-scheme: dark; }
     body {
-      font-family: "Iowan Old Style", "Palatino Linotype", Palatino, "Book Antiqua", Georgia, "Segoe UI", serif;
+      font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
       background:
         radial-gradient(1200px 480px at 12% -10%, var(--bg-glow), transparent 60%),
         radial-gradient(900px 420px at 90% 110%, var(--accent-soft), transparent 55%),
@@ -83,8 +86,7 @@
       flex-direction: column;
       font-size: 17px;
     }
-    html[data-theme="dark"] body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
-    button, select, input, textarea { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
+    button, select, input, textarea { font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif; }
     textarea#input { font-family: inherit; }
     button, select, input { font-size: inherit; color: inherit; }
     button { cursor: pointer; }
@@ -104,8 +106,10 @@
       border: 1px solid transparent;
       border-radius: 8px;
       padding: 4px 8px;
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
       font-weight: 600;
-      font-size: 0.95rem;
+      font-size: 0.88rem;
+      letter-spacing: -0.3px;
       min-width: 140px;
       max-width: 240px;
     }
@@ -126,7 +130,7 @@
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.primary:hover:not(:disabled) { background: var(--accent-hover); }
     button.ghost { background: transparent; border: 1px solid var(--border); }
-    .status { font-size: 0.75rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px; }
+    .status { font-size: 0.72rem; color: var(--text-muted); display: flex; align-items: center; gap: 6px; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
     .status .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--danger); }
     .status.ok .dot { background: var(--success); }
     #params {
@@ -135,26 +139,44 @@
       border-bottom: 1px solid var(--border);
       padding: 12px 16px 16px;
     }
-    #params.open { display: block; }
+    #params.open { display: flex; flex-direction: column; align-items: center; }
     .params-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
-      gap: 10px;
-      max-width: 1100px;
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: 12px 14px;
+      width: min(860px, 100%);
+      margin: 0 auto;
     }
-    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-muted); }
+    label.field { display: flex; flex-direction: column; gap: 4px; font-size: 0.72rem; color: var(--text-muted); text-align: center; }
     label.field input, label.field textarea, label.field select {
       background: var(--surface2);
       border: 1px solid var(--border);
       border-radius: 8px;
-      padding: 7px 9px;
+      padding: 8px 10px;
       color: var(--text);
       outline: none;
+      text-align: center;
     }
+    label.field textarea { text-align: left; }
     label.field input:focus, label.field textarea:focus { border-color: var(--accent); }
-    #systemPrompt, #extraJson { grid-column: 1 / -1; }
-    #systemPrompt textarea, #extraJson textarea { min-height: 64px; resize: vertical; font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.8rem; }
-    .hint { font-size: 0.75rem; color: var(--text-muted); margin-top: 10px; max-width: 1100px; line-height: 1.45; }
+    input[type=number] { -moz-appearance: textfield; appearance: textfield; }
+    input[type=number]::-webkit-outer-spin-button,
+    input[type=number]::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+    .stepper { display: flex; align-items: stretch; gap: 0; }
+    .stepper input { flex: 1; min-width: 0; border-radius: 0; }
+    .stepper button {
+      width: 36px; flex-shrink: 0;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+      color: var(--text);
+      font-size: 1.15rem; line-height: 1;
+    }
+    .stepper button:hover { border-color: var(--accent); color: var(--accent); }
+    .stepper button:first-child { border-radius: 8px 0 0 8px; border-right: none; }
+    .stepper button:last-child { border-radius: 0 8px 8px 0; border-left: none; }
+    #systemPrompt, #extraJson, #extraHeaders { grid-column: 1 / -1; }
+    #systemPrompt textarea, #extraJson textarea, #extraHeaders textarea { min-height: 64px; resize: vertical; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 0.8rem; }
+    .hint { font-size: 0.75rem; color: var(--text-muted); margin: 10px auto 0; max-width: 860px; line-height: 1.45; text-align: center; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
     .workspace { flex: 1; min-height: 0; position: relative; display: flex; }
     #chat {
       flex: 1;
@@ -186,32 +208,13 @@
     .empty p { line-height: 1.5; }
     .turn {
       display: flex;
+      flex-direction: column;
       gap: 10px;
       max-width: 1180px;
       width: 100%;
       margin: 0 auto;
     }
     .turn.off .bubble { opacity: 0.45; }
-    .gutter {
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      gap: 6px;
-      padding-top: 22px;
-      flex-shrink: 0;
-    }
-    .icon-btn {
-      width: 30px; height: 30px;
-      border-radius: 8px;
-      border: 1px solid var(--border);
-      background: var(--surface2);
-      display: grid; place-items: center;
-      color: var(--text-muted);
-    }
-    .icon-btn:hover { border-color: var(--accent); color: var(--text); }
-    .icon-btn.lamp.on { color: var(--lamp); border-color: var(--lamp-border); background: var(--lamp-bg); }
-    .icon-btn.danger:hover { border-color: var(--danger); color: var(--danger); }
-    .turn-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
     .msg { display: flex; flex-direction: column; gap: 4px; }
     .msg.user { align-items: flex-end; }
     .meta-row {
@@ -219,13 +222,20 @@
       font-size: 0.72rem; color: var(--text-muted);
       padding: 0 4px;
     }
-    .msg.user .meta-row { flex-direction: row-reverse; }
-    .meta-row .acts { display: flex; gap: 4px; }
+    .msg.user .meta-row { justify-content: flex-end; }
+    .meta-row .acts { display: flex; align-items: center; gap: 2px; }
     .mini {
       border: none; background: transparent; color: var(--text-muted);
       padding: 2px 6px; border-radius: 6px; font-size: 0.72rem;
     }
     .mini:hover { background: var(--surface2); color: var(--text); }
+    .mini.icon {
+      width: 22px; height: 22px; padding: 0;
+      display: grid; place-items: center;
+    }
+    .mini.icon svg { width: 13px; height: 13px; }
+    .mini.icon.lamp.on { color: var(--lamp); background: var(--lamp-bg); }
+    .mini.icon.danger:hover { color: var(--danger); background: transparent; }
     .bubble {
       padding: 14px 18px;
       border-radius: 16px;
@@ -247,7 +257,7 @@
       box-shadow: var(--shadow-soft);
     }
     .bubble pre { background: var(--code-bg); padding: 12px; border-radius: 8px; overflow-x: auto; margin: 8px 0; font-size: 0.85rem; }
-    .bubble code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 0.88em; }
+    .bubble code { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 0.88em; }
     .bubble p { margin: 0.4em 0; }
     .bubble p:first-child { margin-top: 0; }
     .bubble p:last-child { margin-bottom: 0; }
@@ -303,7 +313,7 @@
     }
     .kv .k {
       color: var(--text-muted);
-      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
       font-size: 0.76rem;
       overflow-wrap: anywhere;
       word-break: break-word;
@@ -314,7 +324,7 @@
     pre.raw {
       background: var(--code-bg); padding: 10px; border-radius: 8px;
       overflow: auto; max-height: 280px; font-size: 0.75rem; line-height: 1.4;
-      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
     }
     .typing { display: flex; gap: 4px; padding: 4px 0; }
     .typing span { width: 7px; height: 7px; background: var(--text-muted); border-radius: 50%; animation: bounce 1.2s infinite; }
@@ -390,13 +400,40 @@
     }
     [data-theme="dark"] button#send { box-shadow: none; }
     button#send:hover:not(:disabled) { background: var(--accent-hover); }
-    .foot-hint { max-width: 1180px; margin: 8px auto 0; font-size: 0.78rem; color: var(--text-muted); text-align: center; }
+    .foot-hint { max-width: 1180px; margin: 8px auto 0; font-size: 0.72rem; color: var(--text-muted); text-align: center; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
     .toast {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
-      background: var(--pop-bg); border: 1px solid var(--border); padding: 8px 14px;
-      border-radius: 10px; font-size: 0.8rem; z-index: 20; display: none;
+      background: var(--pop-bg); border: 1px solid var(--border); padding: 10px 12px;
+      border-radius: 12px; font-size: 0.85rem; z-index: 20; display: none;
       box-shadow: var(--shadow);
+      max-width: min(640px, calc(100vw - 24px));
+      align-items: flex-start; gap: 10px;
     }
+    .toast.show { display: flex; }
+    .toast.error { border-color: var(--danger); }
+    .toast-msg { white-space: pre-wrap; word-break: break-word; line-height: 1.4; }
+    .toast-x {
+      border: none; background: transparent; color: var(--text-muted);
+      font-size: 1.1rem; line-height: 1; padding: 0 2px; flex-shrink: 0;
+    }
+    .toast-x:hover { color: var(--text); }
+    #errBar { max-width: 1180px; margin: 8px auto 0; }
+    #errToggle {
+      border: none; background: transparent; color: var(--danger);
+      font-size: 0.72rem; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      padding: 0;
+    }
+    #errPanel {
+      max-width: 1180px; margin: 8px auto 0;
+      background: var(--log-bg); border: 1px solid var(--border);
+      border-radius: 10px; padding: 8px 12px; font-size: 0.78rem;
+      max-height: 180px; overflow: auto;
+    }
+    #errPanel[hidden], #errBar[hidden] { display: none; }
+    .err-item { padding: 4px 0; border-bottom: 1px solid var(--border); white-space: pre-wrap; word-break: break-word; }
+    .err-item:last-child { border-bottom: none; }
+    .err-item time { color: var(--text-muted); font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 0.7rem; margin-right: 8px; }
+    #errClear { margin-top: 6px; }
     @media (max-width: 720px) {
       #chat { padding: 12px 10px; }
       #rail, #stagePop { display: none; }
@@ -411,10 +448,20 @@
     <div class="row grow">
       <select id="model" class="ctrl" title="Модель"></select>
       <button class="ctrl" id="refreshModels" title="Обновить список моделей">↻</button>
+      <select id="reasoning" class="ctrl" title="Effort как в claude.ai: output_config.effort">
+        <option value="">effort: как у модели</option>
+        <option value="none">effort: выкл</option>
+        <option value="low">effort: Low</option>
+        <option value="medium">effort: Medium</option>
+        <option value="high">effort: High</option>
+        <option value="xhigh">effort: Extra (xhigh)</option>
+        <option value="max">effort: Max</option>
+      </select>
       <button class="ctrl" id="toggleParams">Параметры</button>
       <select id="chatList" class="ctrl" title="Сохранённые чаты"></select>
       <button class="ctrl" id="newChat">Новый</button>
       <button class="ctrl" id="cloneChat">Клонировать</button>
+      <button class="ctrl" id="deleteChat">Удалить чат</button>
       <button class="ctrl" id="exportJson">JSON</button>
       <button class="ctrl" id="exportTxt">Текст</button>
       <label class="ctrl" style="cursor:pointer">Открыть<input id="importFile" type="file" accept=".json,application/json" hidden /></label>
@@ -425,19 +472,21 @@
 
   <section id="params">
     <div class="params-grid">
-      <label class="field">Temperature<input id="p_temperature" type="number" min="0" max="2" step="0.01" placeholder="как у провайдера" /></label>
-      <label class="field">Top P<input id="p_top_p" type="number" min="0" max="1" step="0.01" placeholder="как у провайдера" /></label>
-      <label class="field">Max tokens<input id="p_max_tokens" type="number" min="1" step="1" placeholder="без лимита" /></label>
-      <label class="field">Frequency penalty<input id="p_frequency_penalty" type="number" min="-2" max="2" step="0.01" /></label>
-      <label class="field">Presence penalty<input id="p_presence_penalty" type="number" min="-2" max="2" step="0.01" /></label>
-      <label class="field">Seed<input id="p_seed" type="number" step="1" placeholder="случайный" /></label>
-      <label class="field">Цена входа $ / 1M<input id="p_priceIn" type="number" min="0" step="0.01" placeholder="оценка" /></label>
-      <label class="field">Цена выхода $ / 1M<input id="p_priceOut" type="number" min="0" step="0.01" placeholder="оценка" /></label>
-      <label class="field">Цена кэша $ / 1M<input id="p_priceCache" type="number" min="0" step="0.01" placeholder="оценка" /></label>
+      <label class="field">Temperature<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_temperature" type="number" min="0" max="2" step="0.1" placeholder="как у провайдера" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Top P<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_top_p" type="number" min="0" max="1" step="0.1" placeholder="как у провайдера" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Max tokens<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_max_tokens" type="number" min="1" step="128" placeholder="без лимита" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Frequency penalty<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_frequency_penalty" type="number" min="-2" max="2" step="0.1" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Presence penalty<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_presence_penalty" type="number" min="-2" max="2" step="0.1" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Seed<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_seed" type="number" step="1" placeholder="случайный" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Цена входа $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceIn" type="number" min="0" step="0.1" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Цена выхода $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceOut" type="number" min="0" step="0.1" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Цена кэша $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceCache" type="number" min="0" step="0.1" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
       <label class="field" id="systemPrompt">Системный промпт<textarea id="p_system" rows="3"></textarea></label>
-      <label class="field" id="extraJson">Доп. JSON в тело запроса (мержится, кроме messages)<textarea id="p_extra" rows="3" placeholder='{"reasoning_effort":"high"}'></textarea></label>
+      <label class="field" id="extraJson">Доп. JSON — экзотика провайдера, кроме messages<textarea id="p_extra" rows="3" placeholder='{"thinking":{"type":"enabled","budget_tokens":8000}}'></textarea></label>
+      <label class="field" id="extraHeaders">Доп. заголовки к провайдеру (JSON)<textarea id="p_headers" rows="3" placeholder='{"x-opencodex-api-key":"ocx-..."}'></textarea></label>
     </div>
     <p class="hint" id="paramsHint"></p>
+    <p class="hint"><button type="button" class="ctrl" id="resetParams">Сбросить параметры чата</button></p>
   </section>
 
   <div class="workspace">
@@ -454,8 +503,13 @@
       </button>
     </div>
     <div class="foot-hint" id="footHint">Лампочка включает пару вопрос+ответ в следующий запрос. Выключенные реплики остаются в ленте, но не уходят в модель.</div>
+    <div id="errBar" hidden><button type="button" id="errToggle">Ошибки</button></div>
+    <div id="errPanel" hidden>
+      <div id="errList"></div>
+      <button type="button" class="mini" id="errClear">Очистить журнал</button>
+    </div>
   </footer>
-  <div class="toast" id="toast"></div>
+  <div class="toast" id="toast"><div class="toast-msg" id="toastMsg"></div><button type="button" class="toast-x" id="toastClose" title="Закрыть">×</button></div>
 
 <script>
 const STORE_KEY = 'llm-lab-v1';
@@ -510,7 +564,7 @@ function defaultParams() {
   return {
     temperature: '', top_p: '', max_tokens: '',
     frequency_penalty: '', presence_penalty: '', seed: '',
-    extra: '', priceIn: '', priceOut: '', priceCache: '',
+    extra: '', headers: '', reasoningEffort: '', priceIn: '', priceOut: '', priceCache: '',
   };
 }
 
@@ -560,16 +614,68 @@ function saveStore() {
     }
     localStorage.setItem(STORE_KEY, JSON.stringify(slim));
   } catch (e) {
-    toast('Не удалось сохранить в localStorage: ' + e.message);
+    noticeError('Не удалось сохранить в localStorage: ' + e.message);
   }
 }
 
-function toast(msg) {
+const ERR_KEY = 'llm-lab-errors';
+let errorLog = [];
+
+function loadErrors() {
+  try { errorLog = JSON.parse(localStorage.getItem(ERR_KEY) || '[]'); } catch { errorLog = []; }
+  if (!Array.isArray(errorLog)) errorLog = [];
+  renderErrorLog();
+}
+
+function saveErrors() {
+  try { localStorage.setItem(ERR_KEY, JSON.stringify(errorLog.slice(-50))); } catch {}
+}
+
+function hideToast() {
   const el = $('toast');
-  el.textContent = msg;
-  el.style.display = 'block';
+  el.classList.remove('show', 'error');
+  el.style.display = 'none';
   clearTimeout(toast._t);
-  toast._t = setTimeout(() => { el.style.display = 'none'; }, 2200);
+}
+
+function toast(msg, kind) {
+  const el = $('toast');
+  $('toastMsg').textContent = msg;
+  el.classList.toggle('error', kind === 'error');
+  el.classList.add('show');
+  el.style.display = 'flex';
+  clearTimeout(toast._t);
+  const ms = kind === 'error' ? 0 : 2500;
+  if (ms) toast._t = setTimeout(hideToast, ms);
+}
+
+function noticeError(msg) {
+  const text = String(msg || 'Неизвестная ошибка');
+  errorLog.push({
+    at: Date.now(),
+    msg: text,
+    chat: current()?.title || '',
+  });
+  if (errorLog.length > 50) errorLog = errorLog.slice(-50);
+  saveErrors();
+  renderErrorLog();
+  toast(text, 'error');
+}
+
+function renderErrorLog() {
+  const bar = $('errBar');
+  const list = $('errList');
+  if (!bar || !list) return;
+  if (!errorLog.length) {
+    bar.hidden = true;
+    $('errPanel').hidden = true;
+    return;
+  }
+  bar.hidden = false;
+  $('errToggle').textContent = 'Ошибки (' + errorLog.length + ') — открыть журнал';
+  list.innerHTML = errorLog.slice().reverse().map((e) =>
+    `<div class="err-item"><time>${esc(fmtTime(e.at))}${e.chat ? ' · ' + esc(e.chat) : ''}</time>${esc(e.msg)}</div>`
+  ).join('');
 }
 
 function renderMarkdown(text) {
@@ -591,21 +697,47 @@ function num(v) {
   return Number.isFinite(n) ? n : null;
 }
 
-function pickUsage(usage, names) {
-  if (!usage || typeof usage !== 'object') return 0;
-  const bags = [
+function usageBags(usage) {
+  if (!usage || typeof usage !== 'object') return [];
+  return [
     usage,
     usage.prompt_tokens_details,
     usage.input_tokens_details,
     usage.completion_tokens_details,
     usage.output_tokens_details,
+    usage.cache_creation,
+    usage.cache_read,
   ].filter((x) => x && typeof x === 'object');
+}
+
+function pickUsageMaybe(usage, names) {
   for (const n of names) {
-    for (const bag of bags) {
+    for (const bag of usageBags(usage)) {
       if (typeof bag[n] === 'number') return bag[n];
     }
   }
-  return 0;
+  return null;
+}
+
+function pickUsage(usage, names) {
+  return pickUsageMaybe(usage, names) || 0;
+}
+
+function cacheInfo(usage) {
+  const hit = pickUsageMaybe(usage, [
+    'cached_tokens',
+    'cache_read_input_tokens',
+    'prompt_cache_hit_tokens',
+    'cache_read_tokens',
+  ]);
+  const write = pickUsageMaybe(usage, [
+    'cache_creation_input_tokens',
+    'cache_write_input_tokens',
+    'prompt_cache_creation_tokens',
+    'cache_creation_tokens',
+  ]);
+  const miss = pickUsageMaybe(usage, ['prompt_cache_miss_tokens', 'cache_miss_tokens']);
+  return { hit, write, miss, reported: hit != null || write != null || miss != null };
 }
 
 function estimateCost(usage, params) {
@@ -641,12 +773,19 @@ function money(n) {
 
 function helpFor(key, value) {
   const k = String(key);
+  const leaf = k.split('.').pop();
+  if (FIELD_HELP[leaf]) return FIELD_HELP[leaf];
   if (FIELD_HELP[k]) return FIELD_HELP[k];
-  if (k === 'finish_reason' && FIELD_HELP[value]) return FIELD_HELP[value];
-  if (/cache/i.test(k)) return 'Связано с кэшем промпта: попадание дешевле, запись — инвестиция в следующие запросы.';
-  if (/cost|price|usd/i.test(k)) return 'Денежная величина от провайдера или шлюза.';
-  if (/token/i.test(k)) return 'Счётчик токенов. Смотрите, вход это или выход, и не кэш ли.';
-  if (/reason/i.test(k)) return 'Рассуждение или причина остановки.';
+  if ((leaf === 'finish_reason' || k.endsWith('finish_reason')) && FIELD_HELP[value]) return FIELD_HELP[value];
+  if (/cache-control/i.test(k)) {
+    return 'HTTP-заголовок ответа. no-cache = «не кэшируй этот SSE в браузере». К кэшу токенов промпта не относится.';
+  }
+  if (/cache/i.test(leaf) && !/^headers\./i.test(k)) {
+    return 'Связано с кэшем промпта: попадание дешевле, запись — инвестиция в следующие запросы.';
+  }
+  if (/cost|price|usd/i.test(leaf)) return 'Денежная величина от провайдера или шлюза.';
+  if (/token/i.test(leaf)) return 'Счётчик токенов. Смотрите, вход это или выход, и не кэш ли.';
+  if (/reason/i.test(leaf)) return 'Рассуждение или причина остановки.';
   return '';
 }
 
@@ -733,6 +872,7 @@ function readParamsFromForm() {
   }
   current().systemPrompt = $('p_system').value;
   current().model = $('model').value;
+  current().params.reasoningEffort = $('reasoning').value;
   current().title = $('chatTitle').value.trim() || current().title;
   current().titleTouched = titleTouched;
 }
@@ -748,6 +888,7 @@ function writeParamsToForm() {
     if (el) el.value = p[k] ?? '';
   }
   if (c.model) $('model').value = c.model;
+  $('reasoning').value = p.reasoningEffort || '';
   updateHints();
 }
 
@@ -759,10 +900,21 @@ function updateHints() {
   const msgs = contextMessages(c);
   $('paramsHint').textContent =
     `В следующий запрос уйдёт ${msgs.length} сообщений (${on} пар в контексте, ${off} выключено лампой). ` +
-    `Пустые числовые поля не отправляются — сработает дефолт провайдера. Доп. JSON перекрывает одноимённые поля, кроме messages.`;
+    `Размышления: ${c.params.reasoningEffort || 'как у модели'}. Пустые числа не шлём. Доп. JSON — только экзотика, перекрывает одноимённые поля кроме messages. ` +
+    `Какие поля есть у модели: страница модели у шлюза (Parameters), OpenRouter reasoning-tokens, Anthropic thinking / effort, OpenAI reasoning_effort.` +
+    (/fable|mythos|opus-4-[678]|opus-4\.[678]|opus-5|sonnet-4-6|sonnet-4\.6|sonnet-5/i.test(c.model || '')
+      ? ' У этой Claude сырая цепочка обычно скрыта; список влияет на глубину ответа (effort).'
+      : '');
+  const p = c.params || {};
+  const live = [];
+  if (p.max_tokens) live.push('max_tokens=' + p.max_tokens);
+  if (p.top_p) live.push('top_p=' + p.top_p);
+  if (p.temperature) live.push('temp=' + p.temperature);
+  if (p.reasoningEffort) live.push('think=' + p.reasoningEffort);
   $('footHint').textContent =
     `Контекст: ${msgs.length} сообщ. · пар ${on}/${c.turns.length} · модель ${c.model || '—'} · ${health.baseURL || ''}` +
-    (health.proxy ? ` · ${health.proxy}` : ' · без прокси');
+    (health.proxy ? ` · ${health.proxy}` : ' · без прокси') +
+    (live.length ? ' · ' + live.join(' · ') : ' · сэмплинг: дефолт провайдера');
 }
 
 function renderChatList() {
@@ -795,7 +947,6 @@ function usagePills(turn) {
   if (!u) return '';
   const prompt = pickUsage(u, ['prompt_tokens', 'input_tokens']);
   const completion = pickUsage(u, ['completion_tokens', 'output_tokens']);
-  const cached = pickUsage(u, ['cached_tokens', 'cache_read_input_tokens', 'prompt_cache_hit_tokens']);
   const reasoning = pickUsage(u, ['reasoning_tokens']);
   const pc = providerCost(u);
   const est = estimateCost(u, current().params || {});
@@ -803,21 +954,106 @@ function usagePills(turn) {
   if (prompt) bits.push(`вход <b>${prompt}</b>`);
   if (completion) bits.push(`выход <b>${completion}</b>`);
   if (reasoning) bits.push(`рассуждение <b>${reasoning}</b>`);
-  if (cached) bits.push(`кэш <b>${cached}</b>`);
+  const cache = cacheInfo(u);
+  if (!cache.reported) bits.push('кэш промпта <b>не прислали</b>');
+  else {
+    if (cache.hit) bits.push(`кэш попадание <b>${cache.hit}</b>`);
+    else bits.push('кэш попадание <b>0</b>');
+    if (cache.write) bits.push(`кэш запись <b>${cache.write}</b>`);
+    if (cache.miss) bits.push(`кэш мимо <b>${cache.miss}</b>`);
+  }
   if (pc != null) bits.push(`провайдер <b>${money(pc)}</b>`);
   if (est != null) bits.push(`оценка <b>${money(est)}</b>`);
   if (turn.meta.ttft_ms) bits.push(`первый токен <b>${turn.meta.ttft_ms} мс</b>`);
   if (turn.meta.latency_ms) bits.push(`всего <b>${turn.meta.latency_ms} мс</b>`);
+  const fr = turn.meta.finish_reason;
+  if (fr) bits.push(`стоп <b>${esc(String(fr))}</b>`);
+  const sentEffort = sentEffortOf(turn);
+  if (sentEffort) bits.push(`effort <b>${esc(sentEffort)}</b>`);
   return bits.length ? `<div class="stats">${bits.join(' · ')}</div>` : '';
 }
 
+function sentEffortOf(turn) {
+  const req = (turn && (turn.meta && turn.meta.request)) || (turn && turn.request) || {};
+  const oc = req.output_config && req.output_config.effort;
+  const re = req.reasoning && req.reasoning.effort;
+  return oc || re || req.reasoning_effort || '';
+}
+
+function findEffortEcho(meta) {
+  const hits = [];
+  const walk = (obj, prefix) => {
+    if (!obj || typeof obj !== 'object') return;
+    for (const [k, v] of Object.entries(obj)) {
+      const path = prefix ? prefix + '.' + k : k;
+      if (/effort/i.test(k) && (typeof v === 'string' || typeof v === 'number')) hits.push({ key: path, value: v });
+      else if (v && typeof v === 'object' && !Array.isArray(v) && path !== 'request') walk(v, path);
+    }
+  };
+  walk(meta || {});
+  return hits.filter((h) => !/^request\./.test(h.key));
+}
+
+function effortReport(turn) {
+  const req = turn.meta?.request || turn.request || {};
+  const sent = sentEffortOf(turn);
+  const echo = findEffortEcho(turn.meta);
+  const u = turn.meta && turn.meta.usage;
+  const completion = pickUsage(u, ['completion_tokens', 'output_tokens']);
+  const reasoning = pickUsage(u, ['reasoning_tokens']);
+  const lat = turn.meta && turn.meta.latency_ms;
+  const ttft = turn.meta && turn.meta.ttft_ms;
+  const status = turn.meta && turn.meta.status;
+  const rows = {
+    'как в claude.ai': sent ? sent + (sent === 'xhigh' ? ' (= Extra)' : '') : 'не задавали — у Claude API дефолт high',
+    'ушло в запросе output_config.effort': req.output_config && req.output_config.effort || 'нет',
+    'ушло thinking': req.thinking ? pretty(req.thinking) : 'нет',
+    'ушло reasoning': req.reasoning ? pretty(req.reasoning) : 'нет',
+    'HTTP статус': status || '—',
+    'провайдер вернул effort в ответе': echo.length ? echo.map((e) => e.key + '=' + e.value).join(', ') : 'нет (у Claude Messages так обычно и есть — effort не эхоят)',
+    'видимая цепочка / reasoning_tokens': reasoning || 0,
+    'токены ответа': completion || 0,
+    'до первого токена': ttft != null ? ttft + ' мс' : '—',
+    'полное время': lat != null ? lat + ' мс' : '—',
+  };
+  let verdict = 'Не задавали effort — сравнить не с чем.';
+  if (sent) {
+    if (status && status >= 400) verdict = 'Не применился: провайдер ответил ошибкой (смотрите сырой ответ).';
+    else if (echo.some((e) => String(e.value).toLowerCase() === String(sent).toLowerCase())) {
+      verdict = 'Применился: в ответе есть то же значение effort.';
+    } else if (reasoning > 0) {
+      verdict = 'Скорее да: есть reasoning_tokens. Effort в ответе не эхоят.';
+    } else {
+      verdict = 'Эха нет — так у Claude. Косвенно: 200 + output_config.effort в теле запроса. Чтобы убедиться, тот же промпт на Low и на Max: должны вырасти время и/или токены ответа.';
+    }
+  }
+  return renderKV(rows) + `<div class="explain">${esc(verdict)}</div>`;
+}
+
+function emptyReplyNote(turn) {
+  const fr = String(turn.meta?.finish_reason || '');
+  const max = turn.request && turn.request.max_tokens;
+  if (fr === 'length') {
+    return '(ответ обрезан: finish_reason=length'
+      + (max != null ? ', max_tokens=' + max : '')
+      + '. Лимит съели до видимого текста. Для размышлений нужен запас: thinking + сам ответ.)';
+  }
+  return '(пустой ответ)';
+}
+
+function pairActs(t) {
+  return `<button class="mini icon lamp ${t.included ? 'on' : ''}" data-act="lamp" title="${t.included ? 'В контексте — нажмите, чтобы исключить пару' : 'Исключено — нажмите, чтобы вернуть в контекст'}">${lampSvg()}</button>
+          <button class="mini icon danger" data-act="del-turn" title="Удалить вопрос и ответ">${trashSvg()}</button>`;
+}
+
 function renderTurn(t) {
+  const pair = pairActs(t);
   const user = t.user ? `
     <div class="msg user" data-half="user">
       <div class="meta-row"><span>Вы · ${esc(fmtTime(t.user.at))}</span>
         <span class="acts">
-          <button class="mini" data-act="copy" data-half="user">Копировать</button>
-          <button class="mini" data-act="del-msg" data-half="user">Удалить</button>
+          ${pair}
+          <button class="mini icon" data-act="copy" data-half="user" title="Копировать">${copySvg()}</button>
         </span>
       </div>
       <div class="bubble">${esc(t.user.content).replace(/\n/g, '<br>')}</div>
@@ -832,22 +1068,16 @@ function renderTurn(t) {
     <div class="msg assistant" data-half="assistant">
       <div class="meta-row"><span>${esc(t.meta?.model || current().model || 'модель')} · ${esc(fmtTime(t.assistant?.at || t.at))}</span>
         <span class="acts">
-          <button class="mini" data-act="copy" data-half="assistant">Копировать</button>
-          <button class="mini" data-act="copy-log">Копировать лог</button>
-          <button class="mini" data-act="del-msg" data-half="assistant">Удалить</button>
+          ${t.user ? '' : pair}
+          <button class="mini icon" data-act="copy" data-half="assistant" title="Копировать">${copySvg()}</button>
+          <button class="mini icon" data-act="copy-log" title="Копировать лог">${copyLogSvg()}</button>
         </span>
       </div>
       <div class="bubble" data-role="bubble">${body}</div>
       ${usagePills(t)}
       ${t.meta || t.request ? renderLogs(t) : ''}
     </div>` : '';
-  return `<article class="turn ${t.included ? '' : 'off'}" data-id="${t.id}">
-    <div class="gutter">
-      <button class="icon-btn lamp ${t.included ? 'on' : ''}" data-act="lamp" title="${t.included ? 'В контексте — нажмите, чтобы исключить пару' : 'Исключено — нажмите, чтобы вернуть в контекст'}">${lampSvg()}</button>
-      <button class="icon-btn danger" data-act="del-turn" title="Удалить вопрос и ответ">✕</button>
-    </div>
-    <div class="turn-body">${user}${assistant}</div>
-  </article>`;
+  return `<article class="turn ${t.included ? '' : 'off'}" data-id="${t.id}">${user}${assistant}</article>`;
 }
 
 function renderReasoning(text, streaming) {
@@ -860,15 +1090,27 @@ function lampSvg() {
   return `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 21h6v-1.5H9V21zm3-19a7 7 0 00-4 12.7V17a1 1 0 001 1h6a1 1 0 001-1v-2.3A7 7 0 0012 2z"/></svg>`;
 }
 
+function trashSvg() {
+  return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>`;
+}
+
+function copySvg() {
+  return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>`;
+}
+
+function copyLogSvg() {
+  return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="9" y1="13" x2="15" y2="13"/><line x1="9" y1="17" x2="15" y2="17"/></svg>`;
+}
+
 function renderLogs(t) {
-  const req = t.request || t.meta?.request;
+  const req = t.meta?.request || t.request;
   const meta = t.meta || {};
   const usage = meta.usage;
   const finish = meta.finish_reason;
   const notes = (meta.notes || []).filter(Boolean);
   return `<details class="logs">
     <summary>Логи запроса и ответа${finish ? ' · ' + esc(String(finish)) : ''}${meta.event_count ? ' · ' + meta.event_count + ' SSE' : ''}</summary>
-    <div class="log-block"><h4>Запрос <button class="mini" data-act="copy-json" data-json="request">копировать</button></h4>
+    <div class="log-block"><h4>Запрос <button class="mini icon" data-act="copy-json" data-json="request" title="Копировать запрос">${copySvg()}</button></h4>
       ${req ? renderKV(summarizeRequest(req)) : '<div class="explain">Нет снимка запроса</div>'}
       ${req ? `<pre class="raw">${esc(pretty(req))}</pre>` : ''}
     </div>
@@ -877,12 +1119,13 @@ function renderLogs(t) {
       ${renderKV(decodeResponseMeta(meta))}
       ${notes.map((n) => `<div class="explain">${esc(n)}</div>`).join('')}
     </div>
+    <div class="log-block"><h4>Effort — применился ли</h4>${effortReport(t)}</div>
     <div class="log-block"><h4>Токены, кэш, стоимость</h4>
       ${usage ? renderKV(usage) : '<div class="explain">Usage не пришёл. Часть провайдеров отдаёт его только с stream_options.include_usage или в non-stream.</div>'}
       ${costNote(usage, current().params)}
     </div>
     <div class="log-block"><h4>Заголовки провайдера</h4>${renderKV(meta.headers || {})}</div>
-    <div class="log-block"><h4>Сырые SSE / JSON <button class="mini" data-act="copy-json" data-json="raw">копировать</button></h4>
+    <div class="log-block"><h4>Сырые SSE / JSON <button class="mini icon" data-act="copy-json" data-json="raw" title="Копировать сырой JSON">${copySvg()}</button></h4>
       <pre class="raw">${esc(pretty(meta.raw_events || meta.raw || meta))}</pre>
     </div>
   </details>`;
@@ -899,6 +1142,10 @@ function summarizeRequest(req) {
     frequency_penalty: req.frequency_penalty,
     presence_penalty: req.presence_penalty,
     seed: req.seed,
+    reasoning_effort: req.reasoning_effort,
+    reasoning: req.reasoning,
+    thinking: req.thinking,
+    output_config: req.output_config,
     messages_count: msgs.length,
     roles: msgs.map((m) => m.role).join(' → '),
     chars_total: msgs.reduce((s, m) => s + (m.chars || (m.content || '').length), 0),
@@ -906,12 +1153,20 @@ function summarizeRequest(req) {
 }
 
 function costNote(usage, params) {
+  const cache = cacheInfo(usage);
+  let cacheLine = 'Кэш промпта — это не HTTP no-cache, а скидка провайдера за повтор того же префикса (система + история). ';
+  if (!cache.reported) {
+    cacheLine += 'В usage нет cached_tokens / cache_read / cache_creation: шлюз или модель это поле не отдают, либо префикс слишком короткий для кэша.';
+  } else {
+    cacheLine += `Попадание: ${cache.hit ?? 0}. Запись в кэш: ${cache.write ?? 0}. Мимо: ${cache.miss ?? '—'}.`;
+  }
   const pc = providerCost(usage);
   const est = estimateCost(usage, params || {});
-  if (pc == null && est == null) {
-    return '<div class="explain">Провайдер не прислал cost. Чтобы увидеть оценку, заполните цены за 1M токенов в параметрах.</div>';
+  let moneyLine = 'Провайдер не прислал cost. Чтобы увидеть оценку, заполните цены за 1M токенов в параметрах.';
+  if (pc != null || est != null) {
+    moneyLine = `Провайдер: ${money(pc)}. Оценка по вашим ценам: ${money(est)}. Оценка = (вход − кэш)×входная + кэш×кэш + выход×выходная.`;
   }
-  return `<div class="explain">Провайдер: ${money(pc)}. Оценка по вашим ценам: ${money(est)}. Оценка = (вход − кэш)×входная + кэш×кэш + выход×выходная.</div>`;
+  return `<div class="explain">${esc(cacheLine)}</div><div class="explain">${esc(moneyLine)}</div>`;
 }
 
 function bindTurnEvents() {
@@ -933,10 +1188,13 @@ function onTurnClick(e) {
     turn.included = !turn.included;
     saveStore(); renderTurns(); writeParamsToForm();
   } else if (act === 'del-turn') {
+    if (!confirm('Удалить этот вопрос и ответ?')) return;
     chat.turns = chat.turns.filter((t) => t.id !== id);
     saveStore(); renderTurns(); renderChatList(); updateHints();
   } else if (act === 'del-msg') {
     const half = btn.dataset.half;
+    const what = half === 'user' ? 'этот вопрос' : 'этот ответ';
+    if (!confirm('Удалить ' + what + '?')) return;
     if (half === 'user') turn.user = null;
     if (half === 'assistant') { turn.assistant = null; turn.meta = null; turn.reasoning = ''; }
     if (!turn.user && !turn.assistant) chat.turns = chat.turns.filter((t) => t.id !== id);
@@ -1060,8 +1318,10 @@ function switchChat(id) {
 
 function createNewChat() {
   if (current()) readParamsFromForm();
+  const prev = current();
   const c = newChat({ model: $('model').value || health.model, systemPrompt: $('p_system').value || health.defaultSystemPrompt });
-  c.params = { ...defaultParams(), ...(current()?.params || {}) };
+  c.params = defaultParams();
+  if (prev && prev.params && prev.params.headers) c.params.headers = prev.params.headers;
   chats[c.id] = c;
   currentId = c.id;
   titleTouched = false;
@@ -1069,6 +1329,16 @@ function createNewChat() {
   renderChatList();
   writeParamsToForm();
   renderTurns();
+}
+
+function resetParams() {
+  const keepHeaders = current().params.headers;
+  current().params = defaultParams();
+  current().params.headers = keepHeaders || '';
+  $('reasoning').value = '';
+  writeParamsToForm();
+  saveStore();
+  toast('Числовые параметры и extra сброшены');
 }
 
 function cloneChat() {
@@ -1089,6 +1359,28 @@ function cloneChat() {
   writeParamsToForm();
   renderTurns();
   toast('Чат клонирован — можно экспериментировать');
+}
+
+function deleteCurrentChat() {
+  const c = current();
+  const name = (c && c.title) || 'этот чат';
+  if (!confirm('Удалить чат «' + name + '» целиком? Это нельзя отменить.')) return;
+  delete chats[currentId];
+  const rest = Object.values(chats).sort((a, b) => b.updatedAt - a.updatedAt);
+  if (rest.length) {
+    currentId = rest[0].id;
+    titleTouched = !!rest[0].titleTouched;
+  } else {
+    const fresh = newChat({ model: $('model').value || health.model, systemPrompt: $('p_system').value || health.defaultSystemPrompt });
+    chats[fresh.id] = fresh;
+    currentId = fresh.id;
+    titleTouched = false;
+  }
+  saveStore();
+  renderChatList();
+  writeParamsToForm();
+  renderTurns();
+  toast('Чат удалён');
 }
 
 function download(name, text, type) {
@@ -1140,7 +1432,7 @@ function importFile(file) {
       renderTurns();
       toast('Чат загружен');
     } catch (e) {
-      toast('Не удалось открыть: ' + e.message);
+      noticeError('Не удалось открыть: ' + e.message);
     }
   };
   reader.readAsText(file);
@@ -1161,10 +1453,10 @@ async function loadModels() {
       return `<option value="${esc(m.id)}">${esc(label)}</option>`;
     }).join('');
     if (keep) sel.value = keep;
-    if (d.error) toast('Список моделей: ' + d.error);
+    if (d.error) noticeError('Список моделей: ' + d.error);
     else toast('Моделей: ' + modelsCache.length);
   } catch (e) {
-    toast('Не удалось получить модели: ' + e.message);
+    noticeError('Не удалось получить модели: ' + e.message);
   }
 }
 
@@ -1183,10 +1475,27 @@ function buildPayload(messages) {
     seed: num(p.seed) != null ? Math.round(num(p.seed)) : null,
   };
   for (const [k, v] of Object.entries(map)) if (v != null) payload[k] = v;
+  const effort = (p.reasoningEffort || '').trim();
+  if (effort) {
+    payload.reasoning_effort = effort;
+    payload.reasoning = { effort, enabled: effort !== 'none' && effort !== 'off' };
+  }
   const extraRaw = (p.extra || '').trim();
   if (extraRaw) {
     try { payload.extra = JSON.parse(extraRaw); }
     catch (e) { throw new Error('Доп. JSON невалиден: ' + e.message); }
+  }
+  const hdrRaw = (p.headers || '').trim();
+  if (hdrRaw) {
+    try {
+      const headers = JSON.parse(hdrRaw);
+      if (!headers || typeof headers !== 'object' || Array.isArray(headers)) {
+        throw new Error('нужен объект { "Имя": "значение" }');
+      }
+      payload.headers = headers;
+    } catch (e) {
+      throw new Error('Доп. заголовки невалидны: ' + e.message);
+    }
   }
   return payload;
 }
@@ -1196,6 +1505,10 @@ async function send() {
   if (!text || isGenerating) return;
   readParamsFromForm();
   const chat = current();
+  const maxTok = num(chat.params.max_tokens);
+  if (maxTok != null && maxTok < 32) {
+    if (!confirm('max_tokens=' + maxTok + ' — ответ почти наверняка будет пустым или обрезанным (как finish_reason=length). Отправить всё равно?')) return;
+  }
   isGenerating = true;
   $('send').disabled = true;
   inputEl.value = '';
@@ -1228,7 +1541,7 @@ async function send() {
     isGenerating = false;
     $('send').disabled = false;
     saveStore(); renderTurns();
-    toast(e.message);
+    noticeError(e.message);
     return;
   }
   turn.request = { ...payload, messages: payload.messages.map((m) => ({ role: m.role, chars: m.content.length, content: m.content })) };
@@ -1265,7 +1578,10 @@ async function send() {
         }
         if (parsed.type === 'delta' && parsed.content) turn.assistant.content += parsed.content;
         if (parsed.type === 'reasoning' && parsed.content) turn.reasoning += parsed.content;
-        if (parsed.type === 'meta' && parsed.meta) turn.meta = { ...(turn.meta || {}), ...parsed.meta };
+        if (parsed.type === 'meta' && parsed.meta) {
+          turn.meta = { ...(turn.meta || {}), ...parsed.meta };
+          if (parsed.meta.request) turn.request = parsed.meta.request;
+        }
         if (parsed.content && !parsed.type) turn.assistant.content += parsed.content;
       }
     };
@@ -1275,11 +1591,13 @@ async function send() {
       consume(decoder.decode(value, { stream: true }), false);
       patchTurn(turn);
     }
-    if (!turn.assistant.content) turn.assistant.content = turn.meta?.error ? '' : '(пустой ответ)';
+    if (!turn.assistant.content) turn.assistant.content = turn.meta?.error ? '' : emptyReplyNote(turn);
     turn.assistant.at = now();
   } catch (err) {
+    turn.meta = { ...(turn.meta || {}), error: err.message };
     if (!turn.assistant.content) turn.assistant.content = 'Ошибка: ' + err.message;
-    toast(err.message);
+    else turn.assistant.content += '\n\nОшибка: ' + err.message;
+    noticeError(err.message);
   } finally {
     turn.streaming = false;
     isGenerating = false;
@@ -1326,10 +1644,22 @@ inputEl.addEventListener('input', () => {
 inputEl.addEventListener('keydown', (e) => {
   if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
 });
+$('toastClose').addEventListener('click', hideToast);
+$('errToggle').addEventListener('click', () => {
+  $('errPanel').hidden = !$('errPanel').hidden;
+});
+$('errClear').addEventListener('click', () => {
+  errorLog = [];
+  saveErrors();
+  renderErrorLog();
+  hideToast();
+});
 $('send').addEventListener('click', send);
 $('toggleParams').addEventListener('click', () => $('params').classList.toggle('open'));
 $('newChat').addEventListener('click', createNewChat);
+$('resetParams').addEventListener('click', resetParams);
 $('cloneChat').addEventListener('click', cloneChat);
+$('deleteChat').addEventListener('click', deleteCurrentChat);
 $('exportJson').addEventListener('click', exportJSON);
 $('exportTxt').addEventListener('click', exportText);
 $('importFile').addEventListener('change', (e) => {
@@ -1352,11 +1682,35 @@ $('themeToggle').addEventListener('click', () => {
 syncThemeButton();
 $('refreshModels').addEventListener('click', loadModels);
 $('model').addEventListener('change', () => { current().model = $('model').value; saveStore(); updateHints(); });
+$('reasoning').addEventListener('change', () => {
+  current().params.reasoningEffort = $('reasoning').value;
+  saveStore();
+  updateHints();
+});
+$('params').addEventListener('click', (e) => {
+  const btn = e.target.closest('.stepper button');
+  if (!btn) return;
+  const input = btn.parentElement.querySelector('input');
+  if (!input) return;
+  const dir = Number(btn.dataset.step) || 0;
+  const step = Number(input.step) || 1;
+  const min = input.min === '' ? null : Number(input.min);
+  const max = input.max === '' ? null : Number(input.max);
+  let v = num(input.value);
+  if (v == null) v = dir > 0 ? (min != null ? min : 0) : (max != null ? max : 0);
+  else v += dir * step;
+  if (min != null) v = Math.max(min, v);
+  if (max != null) v = Math.min(max, v);
+  const dec = (String(input.step).split('.')[1] || '').length;
+  input.value = dec ? v.toFixed(dec) : String(Math.round(v));
+  input.dispatchEvent(new Event('change'));
+});
 $('chatTitle').addEventListener('input', () => { titleTouched = true; current().titleTouched = true; current().title = $('chatTitle').value; saveStore(); renderChatList(); });
-['p_temperature','p_top_p','p_max_tokens','p_frequency_penalty','p_presence_penalty','p_seed','p_extra','p_system','p_priceIn','p_priceOut','p_priceCache']
+['p_temperature','p_top_p','p_max_tokens','p_frequency_penalty','p_presence_penalty','p_seed','p_extra','p_headers','p_system','p_priceIn','p_priceOut','p_priceCache']
   .forEach((id) => $(id).addEventListener('change', () => { readParamsFromForm(); saveStore(); updateHints(); }));
 
 (async function init() {
+  loadErrors();
   await checkHealth();
   loadStore();
   if (!current().model && health.model) current().model = health.model;
