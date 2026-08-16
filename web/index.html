@@ -32,6 +32,7 @@
       color: var(--text);
       display: flex;
       flex-direction: column;
+      font-size: 17px;
     }
     button, select, input, textarea { font: inherit; color: inherit; }
     button { cursor: pointer; }
@@ -103,14 +104,23 @@
     #chat {
       flex: 1;
       overflow-y: auto;
-      padding: 18px 28px 18px 16px;
+      padding: 22px 32px 22px 20px;
       display: flex;
       flex-direction: column;
-      gap: 18px;
-      scroll-behavior: smooth;
+      gap: 22px;
+      scrollbar-gutter: stable;
+      scrollbar-width: thin;
+      scrollbar-color: #7a7a88 transparent;
     }
-    #chat.no-bar { scrollbar-width: none; }
-    #chat.no-bar::-webkit-scrollbar { width: 0; height: 0; }
+    #chat::-webkit-scrollbar { width: 11px; }
+    #chat::-webkit-scrollbar-track { background: transparent; }
+    #chat::-webkit-scrollbar-thumb {
+      background: #6b6b78;
+      border-radius: 99px;
+      border: 3px solid var(--bg);
+      background-clip: padding-box;
+    }
+    #chat::-webkit-scrollbar-thumb:hover { background: #8a8a98; background-clip: padding-box; }
     .empty {
       margin: auto;
       text-align: center;
@@ -122,7 +132,7 @@
     .turn {
       display: flex;
       gap: 10px;
-      max-width: 860px;
+      max-width: 1180px;
       width: 100%;
       margin: 0 auto;
     }
@@ -162,10 +172,10 @@
     }
     .mini:hover { background: var(--surface2); color: var(--text); }
     .bubble {
-      padding: 12px 16px;
+      padding: 14px 18px;
       border-radius: 16px;
-      line-height: 1.55;
-      font-size: 0.95rem;
+      line-height: 1.6;
+      font-size: 1.08rem;
       word-wrap: break-word;
       overflow-x: auto;
       max-width: 100%;
@@ -179,11 +189,29 @@
     .bubble p:last-child { margin-bottom: 0; }
     .bubble ul, .bubble ol { margin: 0.5em 0; padding-left: 1.4em; }
     .bubble a { color: var(--accent-hover); }
-    .reasoning {
-      font-size: 0.82rem; color: var(--text-muted);
-      border-left: 2px solid var(--border);
-      padding: 4px 0 4px 10px; margin-bottom: 8px;
+    details.reasoning {
+      margin-bottom: 10px;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      background: #16161b;
+    }
+    details.reasoning > summary {
+      cursor: pointer;
+      padding: 8px 12px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      list-style: none;
+    }
+    details.reasoning > summary::-webkit-details-marker { display: none; }
+    details.reasoning > summary:before { content: "▸ "; }
+    details.reasoning[open] > summary:before { content: "▾ "; }
+    .reasoning-body {
+      font-size: 0.9rem;
+      color: var(--text-muted);
+      border-top: 1px solid var(--border);
+      padding: 8px 12px 10px;
       white-space: pre-wrap;
+      line-height: 1.5;
     }
     .stats { font-size: 0.72rem; color: var(--text-muted); display: flex; flex-wrap: wrap; gap: 8px; }
     .stats b { color: var(--text); font-weight: 600; }
@@ -202,9 +230,22 @@
     .logs[open] > summary:before { content: "▾ "; }
     .log-block { margin-top: 10px; }
     .log-block h4 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: .04em; color: var(--text-muted); margin-bottom: 6px; display: flex; justify-content: space-between; }
-    .kv { display: grid; grid-template-columns: minmax(140px, 220px) 1fr; gap: 4px 10px; font-size: 0.8rem; }
-    .kv .k { color: var(--text-muted); }
-    .kv .v { word-break: break-word; }
+    .kv {
+      display: grid;
+      grid-template-columns: minmax(16rem, 42%) minmax(0, 1fr);
+      gap: 8px 28px;
+      font-size: 0.8rem;
+      width: 100%;
+    }
+    .kv .k {
+      color: var(--text-muted);
+      font-family: ui-monospace, "SF Mono", Consolas, monospace;
+      font-size: 0.76rem;
+      overflow-wrap: anywhere;
+      word-break: break-word;
+      line-height: 1.35;
+    }
+    .kv .v { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
     .explain { color: var(--text-muted); font-size: 0.75rem; }
     pre.raw {
       background: #0d0d10; padding: 10px; border-radius: 8px;
@@ -217,37 +258,63 @@
     .typing span:nth-child(3) { animation-delay: .3s; }
     @keyframes bounce { 0%,60%,100%{transform:translateY(0)} 30%{transform:translateY(-5px)} }
     #rail {
-      position: absolute; top: 10px; right: 6px; bottom: 10px; width: 16px;
+      position: absolute;
+      top: 12px;
+      right: 14px;
+      bottom: 12px;
+      width: 14px;
+      z-index: 5;
+    }
+    .rail-ticks { position: absolute; inset: 0; }
+    .rail-tick {
+      position: absolute;
+      left: 2px; right: 2px;
+      height: 12px;
+      border: none;
+      padding: 0;
+      background: transparent;
+      transform: translateY(-50%);
+      display: flex;
+      align-items: center;
+      cursor: pointer;
+    }
+    .rail-tick::after {
+      content: "";
+      display: block;
+      width: 100%;
+      height: 2px;
+      border-radius: 2px;
+      background: #7a7a88;
+    }
+    .rail-tick.q::after { height: 3px; background: var(--accent); }
+    .rail-tick.off::after { opacity: .35; }
+    .rail-tick:hover::after { background: #fff; }
+    #stagePop {
+      position: fixed;
+      z-index: 40;
+      max-width: 340px;
+      background: #2a2a32;
+      border: 1px solid var(--border);
+      border-radius: 16px;
+      padding: 10px 14px 12px;
+      box-shadow: 0 10px 32px rgba(0,0,0,.45);
+      line-height: 1.4;
       pointer-events: none;
     }
-    .rail-track {
-      position: relative; height: 100%;
-      background: rgba(255,255,255,.04);
-      border-radius: 99px;
-      pointer-events: auto;
-    }
-    .rail-thumb {
-      position: absolute; left: 3px; right: 3px;
-      background: #6b6b78; border-radius: 99px; min-height: 24px;
-      pointer-events: auto; cursor: grab;
-    }
-    .rail-tick {
-      position: absolute; left: 2px; right: 2px; height: 6px;
-      border: none; border-radius: 99px; background: var(--accent);
-      opacity: .55; padding: 0; pointer-events: auto;
-    }
-    .rail-tick.off { background: var(--rail); }
-    .rail-tick:hover, .rail-tick.active { opacity: 1; }
+    #stagePop[hidden] { display: none; }
+    #stagePop .pop-label { font-size: 0.72rem; color: var(--text-muted); margin-bottom: 4px; }
+    #stagePop .pop-text { font-size: 0.95rem; }
     footer {
       padding: 10px 16px 16px;
       background: var(--surface);
       border-top: 1px solid var(--border);
     }
-    .input-row { max-width: 860px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+    .input-row { max-width: 1180px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
     textarea#input {
       flex: 1; background: var(--surface2); border: 1px solid var(--border);
       border-radius: 14px; padding: 12px 16px; resize: none;
-      min-height: 48px; max-height: 160px; line-height: 1.4; outline: none;
+      min-height: 52px; max-height: 180px; line-height: 1.45; outline: none;
+      font-size: 1.05rem;
     }
     textarea#input:focus { border-color: var(--accent); }
     button#send {
@@ -255,17 +322,17 @@
       background: var(--accent); color: #fff; display: grid; place-items: center; flex-shrink: 0;
     }
     button#send:hover:not(:disabled) { background: var(--accent-hover); }
-    .foot-hint { max-width: 860px; margin: 8px auto 0; font-size: 0.72rem; color: var(--text-muted); text-align: center; }
+    .foot-hint { max-width: 1180px; margin: 8px auto 0; font-size: 0.78rem; color: var(--text-muted); text-align: center; }
     .toast {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
       background: #2a2a32; border: 1px solid var(--border); padding: 8px 14px;
       border-radius: 10px; font-size: 0.8rem; z-index: 20; display: none;
     }
     @media (max-width: 720px) {
-      #chat { padding: 12px 14px; }
-      #chat.no-bar { scrollbar-width: thin; }
-      #rail { display: none; }
+      #chat { padding: 12px 10px; }
+      #rail, #stagePop { display: none; }
       #chatTitle { max-width: 120px; }
+      body { font-size: 16px; }
     }
   </style>
 </head>
@@ -304,9 +371,10 @@
   </section>
 
   <div class="workspace">
-    <div id="chat" class="no-bar"></div>
-    <aside id="rail" aria-label="Навигация по вопросам и ответам"></aside>
+    <div id="chat"></div>
+    <aside id="rail" aria-label="Этапы диалога"></aside>
   </div>
+  <div id="stagePop" hidden></div>
 
   <footer>
     <div class="input-row">
@@ -364,7 +432,6 @@ let chats = {};
 let currentId = null;
 let isGenerating = false;
 let titleTouched = false;
-let railDrag = null;
 
 function uid() { return crypto.randomUUID(); }
 function now() { return Date.now(); }
@@ -537,9 +604,37 @@ function renderKV(obj) {
   if (!rows.length) return '<div class="explain">Провайдер ничего не прислал в этом блоке.</div>';
   return '<div class="kv">' + rows.map(({ key, value }) => {
     const shown = typeof value === 'object' ? pretty(value) : String(value);
-    const exp = helpFor(key.split('.').pop(), value);
+    const leaf = key.split('.').pop();
+    const exp = helpFor(leaf, value) || helpFor(key, value);
     return `<div class="k">${esc(key)}</div><div class="v">${esc(shown)}${exp ? `<div class="explain">${esc(exp)}</div>` : ''}</div>`;
   }).join('') + '</div>';
+}
+
+function decodeResponseMeta(meta) {
+  const skip = new Set(['raw_events', 'request', 'raw', 'usage', 'headers', 'notes', 'provider', 'choice']);
+  const out = {};
+  const prefer = ['id', 'model', 'finish_reason', 'ttft_ms', 'latency_ms', 'status', 'event_count'];
+  for (const k of prefer) {
+    if (meta[k] != null && meta[k] !== '') out[k] = meta[k];
+  }
+  for (const [k, v] of Object.entries(meta)) {
+    if (skip.has(k) || Object.prototype.hasOwnProperty.call(out, k)) continue;
+    if (v == null || v === '') continue;
+    out[k] = v;
+  }
+  if (meta.provider && typeof meta.provider === 'object') {
+    for (const [k, v] of Object.entries(meta.provider)) {
+      if (out[k] == null && v != null && v !== '') out[k] = v;
+    }
+  }
+  if (meta.choice && typeof meta.choice === 'object') {
+    for (const [k, v] of Object.entries(meta.choice)) {
+      if (v == null || v === '') continue;
+      const key = 'choice.' + k;
+      if (out[key] == null && out[k] == null) out[key] = v;
+    }
+  }
+  return out;
 }
 
 function esc(s) {
@@ -596,7 +691,8 @@ function updateHints() {
     `В следующий запрос уйдёт ${msgs.length} сообщений (${on} пар в контексте, ${off} выключено лампой). ` +
     `Пустые числовые поля не отправляются — сработает дефолт провайдера. Доп. JSON перекрывает одноимённые поля, кроме messages.`;
   $('footHint').textContent =
-    `Контекст: ${msgs.length} сообщ. · пар ${on}/${c.turns.length} · модель ${c.model || '—'} · ${health.baseURL || ''}`;
+    `Контекст: ${msgs.length} сообщ. · пар ${on}/${c.turns.length} · модель ${c.model || '—'} · ${health.baseURL || ''}` +
+    (health.proxy ? ` · ${health.proxy}` : ' · без прокси');
 }
 
 function renderChatList() {
@@ -657,10 +753,11 @@ function renderTurn(t) {
       <div class="bubble">${esc(t.user.content).replace(/\n/g, '<br>')}</div>
     </div>` : '';
   const streaming = t.streaming;
-  const reasoning = t.reasoning ? `<div class="reasoning">${esc(t.reasoning)}</div>` : '';
-  const body = streaming && !t.assistant?.content
+  const reasoning = renderReasoning(t.reasoning, streaming);
+  const answer = streaming && !t.assistant?.content
     ? `<div class="typing"><span></span><span></span><span></span></div>`
-    : (reasoning + renderMarkdown(t.assistant?.content || ''));
+    : renderMarkdown(t.assistant?.content || '');
+  const body = reasoning + answer;
   const assistant = (t.assistant || streaming) ? `
     <div class="msg assistant" data-half="assistant">
       <div class="meta-row"><span>${esc(t.meta?.model || current().model || 'модель')} · ${esc(fmtTime(t.assistant?.at || t.at))}</span>
@@ -683,6 +780,12 @@ function renderTurn(t) {
   </article>`;
 }
 
+function renderReasoning(text, streaming) {
+  if (!text) return '';
+  const label = streaming ? 'Рассуждение…' : 'Рассуждение';
+  return `<details class="reasoning"><summary>${label}</summary><div class="reasoning-body">${esc(text)}</div></details>`;
+}
+
 function lampSvg() {
   return `<svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor"><path d="M9 21h6v-1.5H9V21zm3-19a7 7 0 00-4 12.7V17a1 1 0 001 1h6a1 1 0 001-1v-2.3A7 7 0 0012 2z"/></svg>`;
 }
@@ -700,15 +803,8 @@ function renderLogs(t) {
       ${req ? `<pre class="raw">${esc(pretty(req))}</pre>` : ''}
     </div>
     <div class="log-block"><h4>Ответ: расшифровка</h4>
-      ${renderKV({
-        id: meta.id,
-        model: meta.model,
-        finish_reason: finish,
-        ttft_ms: meta.ttft_ms,
-        latency_ms: meta.latency_ms,
-        status: meta.status,
-        event_count: meta.event_count,
-      })}
+      <div class="explain">Все поля ответа, не только известные. Пояснение есть у знакомых имён; новое всё равно попадает в таблицу и в сырой JSON ниже.</div>
+      ${renderKV(decodeResponseMeta(meta))}
       ${notes.map((n) => `<div class="explain">${esc(n)}</div>`).join('')}
     </div>
     <div class="log-block"><h4>Токены, кэш, стоимость</h4>
@@ -825,54 +921,61 @@ function copyText(text) {
 
 function renderRail() {
   const turns = [...chatEl.querySelectorAll('.turn')];
+  hideStagePop();
   if (!turns.length || chatEl.scrollHeight <= chatEl.clientHeight + 8) {
     railEl.innerHTML = '';
     return;
   }
   const sh = chatEl.scrollHeight;
-  const ch = chatEl.clientHeight;
-  const thumbH = Math.max(24, (ch / sh) * chatEl.clientHeight);
-  const thumbTop = (chatEl.scrollTop / (sh - ch)) * (chatEl.clientHeight - thumbH) || 0;
-  let ticks = '';
-  const targets = [];
+  const items = [];
   turns.forEach((el, i) => {
     const t = current().turns.find((x) => x.id === el.dataset.id);
     const halves = [
-      { node: el.querySelector('.msg.user'), label: 'Q', text: t?.user?.content },
-      { node: el.querySelector('.msg.assistant'), label: 'A', text: t?.assistant?.content },
+      { node: el.querySelector('.msg.user'), kind: 'q', label: 'Вопрос ' + (i + 1), text: t?.user?.content || '' },
+      { node: el.querySelector('.msg.assistant'), kind: 'a', label: 'Ответ ' + (i + 1), text: t?.assistant?.content || '' },
     ];
     halves.forEach((h) => {
       if (!h.node) return;
       const y = ((h.node.getBoundingClientRect().top - chatEl.getBoundingClientRect().top + chatEl.scrollTop) / sh) * 100;
-      const preview = (h.text || h.label).slice(0, 80);
-      const idx = targets.length;
-      targets.push(h.node);
-      ticks += `<button class="rail-tick ${t && !t.included ? 'off' : ''}" data-i="${idx}" style="top:${y}%" title="${h.label}${i + 1}: ${esc(preview)}"></button>`;
+      items.push({ ...h, y, off: t && !t.included });
     });
   });
-  railEl.innerHTML = `<div class="rail-track">${ticks}<div class="rail-thumb" style="top:${thumbTop}px;height:${thumbH}px"></div></div>`;
+  railEl.innerHTML = '<div class="rail-ticks">' + items.map((it, idx) =>
+    `<button type="button" class="rail-tick ${it.kind}${it.off ? ' off' : ''}" data-i="${idx}" style="top:${it.y}%"></button>`
+  ).join('') + '</div>';
   railEl.querySelectorAll('.rail-tick').forEach((tick) => {
+    const it = items[Number(tick.dataset.i)];
     tick.addEventListener('click', () => {
-      const el = targets[Number(tick.dataset.i)];
-      if (el) el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      it.node.scrollIntoView({ behavior: 'smooth', block: 'start' });
     });
-  });
-  const thumb = railEl.querySelector('.rail-thumb');
-  thumb.addEventListener('pointerdown', (e) => {
-    railDrag = { y: e.clientY, start: chatEl.scrollTop };
-    thumb.setPointerCapture(e.pointerId);
+    tick.addEventListener('mouseenter', () => showStagePop(tick, it.label, it.text));
+    tick.addEventListener('mousemove', () => showStagePop(tick, it.label, it.text));
+    tick.addEventListener('mouseleave', hideStagePop);
   });
 }
 
-chatEl.addEventListener('scroll', () => { if (!railDrag) renderRail(); }, { passive: true });
-window.addEventListener('pointermove', (e) => {
-  if (!railDrag) return;
-  const sh = chatEl.scrollHeight - chatEl.clientHeight;
-  const track = chatEl.clientHeight - 24;
-  const dy = e.clientY - railDrag.y;
-  chatEl.scrollTop = railDrag.start + dy * (sh / Math.max(track, 1));
-});
-window.addEventListener('pointerup', () => { railDrag = null; renderRail(); });
+function showStagePop(tick, label, text) {
+  const pop = $('stagePop');
+  const preview = (text || '').replace(/\s+/g, ' ').trim() || '—';
+  pop.hidden = false;
+  pop.innerHTML = `<div class="pop-label">${esc(label)}</div><div class="pop-text">${esc(preview.slice(0, 220))}${preview.length > 220 ? '…' : ''}</div>`;
+  const r = tick.getBoundingClientRect();
+  const ph = pop.offsetHeight;
+  let top = r.top + r.height / 2 - ph / 2;
+  top = Math.max(8, Math.min(top, window.innerHeight - ph - 8));
+  pop.style.top = top + 'px';
+  pop.style.right = (window.innerWidth - r.left + 10) + 'px';
+  pop.style.left = 'auto';
+}
+
+function hideStagePop() {
+  $('stagePop').hidden = true;
+}
+
+window.addEventListener('resize', () => renderRail());
+if (window.ResizeObserver) {
+  new ResizeObserver(() => renderRail()).observe(chatEl);
+}
 
 function switchChat(id) {
   if (!chats[id]) return;
@@ -1121,8 +1224,13 @@ async function send() {
 function patchTurn(turn) {
   const el = chatEl.querySelector(`.turn[data-id="${turn.id}"] [data-role="bubble"]`);
   if (!el) return;
-  const reasoning = turn.reasoning ? `<div class="reasoning">${esc(turn.reasoning)}</div>` : '';
-  el.innerHTML = reasoning + renderMarkdown(turn.assistant.content || '');
+  const wasOpen = el.querySelector('details.reasoning')?.open;
+  const answer = turn.assistant.content
+    ? renderMarkdown(turn.assistant.content)
+    : '<div class="typing"><span></span><span></span><span></span></div>';
+  el.innerHTML = renderReasoning(turn.reasoning, true) + answer;
+  const details = el.querySelector('details.reasoning');
+  if (details && wasOpen) details.open = true;
   chatEl.scrollTop = chatEl.scrollHeight;
 }
 
@@ -1132,7 +1240,7 @@ async function checkHealth() {
     health = await r.json();
     if (health.hasKey) {
       $('status').classList.add('ok');
-      $('statusText').textContent = health.model || 'ready';
+      $('statusText').textContent = (health.model || 'ready') + (health.proxy ? ' · ' + health.proxy : '');
     } else {
       $('statusText').textContent = 'нет API-ключа';
     }

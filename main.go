@@ -8,13 +8,17 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"sort"
 	"strings"
 	"time"
 
 	_ "embed"
+
+	"golang.org/x/net/proxy"
 )
 
 //go:embed web/index.html
@@ -25,8 +29,9 @@ var (
 	baseURL   = getEnv("OPENAI_BASE_URL", "https://api.x.ai/v1")
 	model     = getEnv("MODEL", "grok-4.6")
 	port      = getEnv("PORT", "8080")
-	sysPrompt = getEnv("SYSTEM_PROMPT", "Ты полезный, умный и дружелюбный AI-ассистент. Отвечай на языке пользователя. Будь кратким, когда это уместно, и подробным, когда нужно. Используй markdown для форматирования.")
-	httpClient = &http.Client{Timeout: 0}
+	sysPrompt   = getEnv("SYSTEM_PROMPT", "Ты полезный, умный и дружелюбный AI-ассистент. Отвечай на языке пользователя. Будь кратким, когда это уместно, и подробным, когда нужно. Используй markdown для форматирования.")
+	httpClient  = &http.Client{Timeout: 0}
+	socksDisplay string
 )
 
 func getEnv(key, fallback string) string {
@@ -45,6 +50,13 @@ func main() {
 		log.Println("⚠️  ВНИМАНИЕ: XAI_API_KEY или OPENAI_API_KEY не задан. Установите переменную окружения.")
 	}
 
+	client, display, err := newHTTPClient()
+	if err != nil {
+		log.Fatalf("SOCKS5_PROXY: %v", err)
+	}
+	httpClient = client
+	socksDisplay = display
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleIndex)
 	mux.HandleFunc("/api/chat", handleChat)
@@ -55,6 +67,11 @@ func main() {
 	log.Printf("🚀 LLM Lab на http://localhost%s", addr)
 	log.Printf("   Модель: %s", model)
 	log.Printf("   Base URL: %s", baseURL)
+	if socksDisplay != "" {
+		log.Printf("   SOCKS5: %s", socksDisplay)
+	} else {
+		log.Printf("   SOCKS5: выключен")
+	}
 	log.Fatal(http.ListenAndServe(addr, withCORS(mux)))
 }
 
@@ -88,6 +105,8 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 		"baseURL":             baseURL,
 		"hasKey":              apiKey != "",
 		"defaultSystemPrompt": sysPrompt,
+		"proxy":               socksDisplay,
+		"proxyEnabled":        socksDisplay != "",
 	})
 }
 
@@ -306,6 +325,10 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 	meta["finish_reason"] = finish
 	meta["model"] = respModel
 	meta["id"] = respID
+	meta["provider"] = extraProviderFields(resp)
+	if ch := firstChoice(resp); ch != nil {
+		meta["choice"] = choiceWithoutText(ch)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"content": content,
 		"model":   respModel,
@@ -372,13 +395,15 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 	scanner.Buffer(make([]byte, 0, 64*1024), 2<<20)
 
 	var (
-		rawEvents    []json.RawMessage
-		usage        any
-		finishReason any
-		respModel    any
-		respID       any
-		ttftMs       int64
-		gotFirst     bool
+		rawEvents      []json.RawMessage
+		usage          any
+		finishReason   any
+		respModel      any
+		respID         any
+		ttftMs         int64
+		gotFirst       bool
+		providerFields = map[string]any{}
+		choiceFields   = map[string]any{}
 	)
 
 	for scanner.Scan() {
@@ -404,6 +429,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 			gotFirst = true
 			ttftMs = time.Since(started).Milliseconds()
 		}
+		mergeProviderFields(providerFields, ev)
 		if id, ok := ev["id"]; ok && respID == nil {
 			respID = id
 		}
@@ -419,6 +445,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 				if cm == nil {
 					continue
 				}
+				mergeChoiceFields(choiceFields, cm)
 				if fr, ok := cm["finish_reason"]; ok && fr != nil {
 					finishReason = fr
 				}
@@ -452,15 +479,17 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any)
 			"status":      resp.StatusCode,
 			"latency_ms":  time.Since(started).Milliseconds(),
 			"ttft_ms":     ttftMs,
-			"headers":     interestingHeaders(resp.Header),
-			"request":     sanitizeRequest(body),
-			"usage":       usage,
-			"finish_reason": finishReason,
-			"model":       respModel,
-			"id":          respID,
-			"notes":       notes,
-			"raw_events":  rawEvents,
-			"event_count": len(rawEvents),
+			"headers":        allHeaders(resp.Header),
+			"request":        sanitizeRequest(body),
+			"usage":          usage,
+			"finish_reason":  finishReason,
+			"model":          respModel,
+			"id":             respID,
+			"notes":          notes,
+			"raw_events":     rawEvents,
+			"event_count":    len(rawEvents),
+			"provider":       providerFields,
+			"choice":         choiceFields,
 		},
 	})
 	fmt.Fprintf(w, "data: [DONE]\n\n")
@@ -516,7 +545,7 @@ func providerJSON(ctx context.Context, body map[string]any) (map[string]any, jso
 	}
 	defer resp.Body.Close()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
-	hdrs := interestingHeaders(resp.Header)
+	hdrs := allHeaders(resp.Header)
 	var asMap map[string]any
 	_ = json.Unmarshal(raw, &asMap)
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
@@ -598,24 +627,62 @@ func sanitizeRequest(body map[string]any) map[string]any {
 }
 
 func interestingHeaders(h http.Header) map[string]string {
+	return allHeaders(h)
+}
+
+func allHeaders(h http.Header) map[string]string {
 	out := map[string]string{}
 	for k, vals := range h {
-		lk := strings.ToLower(k)
-		keep := strings.Contains(lk, "rate") ||
-			strings.Contains(lk, "token") ||
-			strings.Contains(lk, "cost") ||
-			strings.Contains(lk, "cache") ||
-			strings.Contains(lk, "request-id") ||
-			strings.Contains(lk, "processing") ||
-			strings.Contains(lk, "remaining") ||
-			strings.Contains(lk, "limit") ||
-			lk == "openai-version" ||
-			lk == "openai-organization" ||
-			lk == "x-request-id"
-		if keep && len(vals) > 0 {
-			out[k] = vals[0]
+		if len(vals) == 0 {
+			continue
 		}
+		out[k] = strings.Join(vals, ", ")
 	}
+	return out
+}
+
+func mergeProviderFields(dst, ev map[string]any) {
+	for k, v := range ev {
+		if k == "choices" || k == "usage" || k == "error" {
+			continue
+		}
+		if v == nil {
+			continue
+		}
+		dst[k] = v
+	}
+}
+
+func mergeChoiceFields(dst, ch map[string]any) {
+	for k, v := range ch {
+		if k == "delta" || k == "message" {
+			continue
+		}
+		if v == nil {
+			continue
+		}
+		dst[k] = v
+	}
+}
+
+func extraProviderFields(resp map[string]any) map[string]any {
+	out := map[string]any{}
+	mergeProviderFields(out, resp)
+	return out
+}
+
+func firstChoice(resp map[string]any) map[string]any {
+	choices, _ := resp["choices"].([]any)
+	if len(choices) == 0 {
+		return nil
+	}
+	ch, _ := choices[0].(map[string]any)
+	return ch
+}
+
+func choiceWithoutText(ch map[string]any) map[string]any {
+	out := map[string]any{}
+	mergeChoiceFields(out, ch)
 	return out
 }
 
@@ -662,4 +729,70 @@ func errString(err error) string {
 		return ""
 	}
 	return err.Error()
+}
+
+func isProxyOff(s string) bool {
+	switch strings.ToLower(strings.TrimSpace(s)) {
+	case "", "off", "none", "false", "0", "no", "disable", "disabled", "-":
+		return true
+	default:
+		return false
+	}
+}
+
+func parseSocks5Proxy(raw string) (addr string, auth *proxy.Auth, display string, err error) {
+	raw = strings.TrimSpace(raw)
+	if !strings.Contains(raw, "://") {
+		raw = "socks5://" + raw
+	}
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", nil, "", fmt.Errorf("некорректный URL: %w", err)
+	}
+	switch strings.ToLower(u.Scheme) {
+	case "socks5", "socks5h", "socks":
+	default:
+		return "", nil, "", fmt.Errorf("ожидался socks5://, получено %q", u.Scheme)
+	}
+	host := u.Host
+	if host == "" {
+		return "", nil, "", fmt.Errorf("нет адреса хоста, пример: socks5://127.0.0.1:1080")
+	}
+	if !strings.Contains(host, ":") {
+		host += ":1080"
+	}
+	if u.User != nil {
+		user := u.User.Username()
+		pass, _ := u.User.Password()
+		auth = &proxy.Auth{User: user, Password: pass}
+		display = fmt.Sprintf("socks5://%s@%s", user, host)
+	} else {
+		display = "socks5://" + host
+	}
+	return host, auth, display, nil
+}
+
+func newHTTPClient() (*http.Client, string, error) {
+	raw := strings.TrimSpace(os.Getenv("SOCKS5_PROXY"))
+	if isProxyOff(raw) {
+		return &http.Client{Timeout: 0}, "", nil
+	}
+	addr, auth, display, err := parseSocks5Proxy(raw)
+	if err != nil {
+		return nil, "", err
+	}
+	dialer, err := proxy.SOCKS5("tcp", addr, auth, proxy.Direct)
+	if err != nil {
+		return nil, "", err
+	}
+	transport := &http.Transport{
+		Proxy: nil,
+		DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
+			if cd, ok := dialer.(proxy.ContextDialer); ok {
+				return cd.DialContext(ctx, network, address)
+			}
+			return dialer.Dial(network, address)
+		},
+	}
+	return &http.Client{Timeout: 0, Transport: transport}, display, nil
 }
