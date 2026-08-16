@@ -1,6 +1,8 @@
 package main
 
 import (
+	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -8,18 +10,23 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sort"
+	"strings"
 	"time"
 
-	openai "github.com/sashabaranov/go-openai"
+	_ "embed"
 )
 
-// Config from environment
+//go:embed web/index.html
+var indexHTML string
+
 var (
-	apiKey   = getEnv("XAI_API_KEY", getEnv("OPENAI_API_KEY", ""))
-	baseURL  = getEnv("OPENAI_BASE_URL", "https://api.x.ai/v1")
-	model    = getEnv("MODEL", "grok-4.6")
-	port     = getEnv("PORT", "8080")
+	apiKey    = getEnv("XAI_API_KEY", getEnv("OPENAI_API_KEY", ""))
+	baseURL   = getEnv("OPENAI_BASE_URL", "https://api.x.ai/v1")
+	model     = getEnv("MODEL", "grok-4.6")
+	port      = getEnv("PORT", "8080")
 	sysPrompt = getEnv("SYSTEM_PROMPT", "Ты полезный, умный и дружелюбный AI-ассистент. Отвечай на языке пользователя. Будь кратким, когда это уместно, и подробным, когда нужно. Используй markdown для форматирования.")
+	httpClient = &http.Client{Timeout: 0}
 )
 
 func getEnv(key, fallback string) string {
@@ -27,6 +34,10 @@ func getEnv(key, fallback string) string {
 		return v
 	}
 	return fallback
+}
+
+func apiURL(path string) string {
+	return strings.TrimRight(baseURL, "/") + path
 }
 
 func main() {
@@ -37,18 +48,11 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", handleIndex)
 	mux.HandleFunc("/api/chat", handleChat)
-	mux.HandleFunc("/api/health", func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		json.NewEncoder(w).Encode(map[string]any{
-			"status":  "ok",
-			"model":   model,
-			"baseURL": baseURL,
-			"hasKey":  apiKey != "",
-		})
-	})
+	mux.HandleFunc("/api/models", handleModels)
+	mux.HandleFunc("/api/health", handleHealth)
 
 	addr := ":" + port
-	log.Printf("🚀 Web AI Chat запущен на http://localhost%s", addr)
+	log.Printf("🚀 LLM Lab на http://localhost%s", addr)
 	log.Printf("   Модель: %s", model)
 	log.Printf("   Base URL: %s", baseURL)
 	log.Fatal(http.ListenAndServe(addr, withCORS(mux)))
@@ -59,7 +63,7 @@ func withCORS(next http.Handler) http.Handler {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
-		if r.Method == "OPTIONS" {
+		if r.Method == http.MethodOptions {
 			w.WriteHeader(http.StatusOK)
 			return
 		}
@@ -68,13 +72,142 @@ func withCORS(next http.Handler) http.Handler {
 }
 
 func handleIndex(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(indexHTML))
 }
 
+func handleHealth(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"status":              "ok",
+		"model":               model,
+		"baseURL":             baseURL,
+		"hasKey":              apiKey != "",
+		"defaultSystemPrompt": sysPrompt,
+	})
+}
+
+type ChatMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+}
+
 type ChatRequest struct {
-	Messages []openai.ChatCompletionMessage `json:"messages"`
-	Stream   bool                           `json:"stream"`
+	Messages         []ChatMessage   `json:"messages"`
+	Stream           bool            `json:"stream"`
+	Model            string          `json:"model"`
+	Temperature      *float64        `json:"temperature"`
+	TopP             *float64        `json:"top_p"`
+	MaxTokens        *int            `json:"max_tokens"`
+	FrequencyPenalty *float64        `json:"frequency_penalty"`
+	PresencePenalty  *float64        `json:"presence_penalty"`
+	Seed             *int            `json:"seed"`
+	Stop             []string        `json:"stop"`
+	Extra            json.RawMessage `json:"extra"`
+}
+
+func handleModels(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	if apiKey == "" {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"models": []map[string]any{{"id": model, "owned_by": "env"}},
+			"error":  "API key not configured",
+			"source": "fallback",
+		})
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, apiURL("/models"), nil)
+	if err != nil {
+		http.Error(w, fmt.Sprintf(`{"error":%q}`, err.Error()), http.StatusInternalServerError)
+		return
+	}
+	applyAuth(req)
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"models": []map[string]any{{"id": model, "owned_by": "env"}},
+			"error":  err.Error(),
+			"source": "fallback",
+		})
+		return
+	}
+	defer resp.Body.Close()
+	body, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		writeJSON(w, http.StatusOK, map[string]any{
+			"models":      []map[string]any{{"id": model, "owned_by": "env"}},
+			"error":       fmt.Sprintf("provider %s: %s", resp.Status, trimForErr(body)),
+			"source":      "fallback",
+			"status":      resp.StatusCode,
+			"raw":         json.RawMessage(fallbackRaw(body)),
+			"headers":     interestingHeaders(resp.Header),
+		})
+		return
+	}
+
+	models, raw, parseErr := parseModels(body)
+	if parseErr != nil || len(models) == 0 {
+		models = []map[string]any{{"id": model, "owned_by": "env"}}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"models":  models,
+		"source":  "provider",
+		"error":   errString(parseErr),
+		"raw":     raw,
+		"headers": interestingHeaders(resp.Header),
+	})
+}
+
+func parseModels(body []byte) ([]map[string]any, json.RawMessage, error) {
+	raw := json.RawMessage(fallbackRaw(body))
+	var asMap map[string]any
+	if err := json.Unmarshal(body, &asMap); err != nil {
+		return nil, raw, err
+	}
+	var list []any
+	switch v := asMap["data"].(type) {
+	case []any:
+		list = v
+	default:
+		if m, ok := asMap["models"].([]any); ok {
+			list = m
+		}
+	}
+	out := make([]map[string]any, 0, len(list))
+	for _, item := range list {
+		switch m := item.(type) {
+		case map[string]any:
+			if id, ok := m["id"].(string); ok && id != "" {
+				out = append(out, m)
+			} else if id, ok := m["name"].(string); ok && id != "" {
+				m["id"] = id
+				out = append(out, m)
+			}
+		case string:
+			if m != "" {
+				out = append(out, map[string]any{"id": m})
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool {
+		id1, _ := out[i]["id"].(string)
+		id2, _ := out[j]["id"].(string)
+		return id1 < id2
+	})
+	return out, raw, nil
 }
 
 func handleChat(w http.ResponseWriter, r *http.Request) {
@@ -82,72 +215,106 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-
 	if apiKey == "" {
 		http.Error(w, `{"error":"API key not configured. Set XAI_API_KEY or OPENAI_API_KEY"}`, http.StatusInternalServerError)
 		return
 	}
 
 	var req ChatRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
 		return
 	}
-
 	if len(req.Messages) == 0 {
 		http.Error(w, `{"error":"messages required"}`, http.StatusBadRequest)
 		return
 	}
 
-	// Prepend system prompt if not present
-	messages := make([]openai.ChatCompletionMessage, 0, len(req.Messages)+1)
-	hasSystem := false
-	for _, m := range req.Messages {
-		if m.Role == openai.ChatMessageRoleSystem {
-			hasSystem = true
-			break
+	messages := req.Messages
+
+	useModel := req.Model
+	if useModel == "" {
+		useModel = model
+	}
+
+	body := map[string]any{
+		"model":    useModel,
+		"messages": messages,
+		"stream":   req.Stream,
+	}
+	if req.Temperature != nil {
+		body["temperature"] = *req.Temperature
+	}
+	if req.TopP != nil {
+		body["top_p"] = *req.TopP
+	}
+	if req.MaxTokens != nil {
+		body["max_tokens"] = *req.MaxTokens
+	}
+	if req.FrequencyPenalty != nil {
+		body["frequency_penalty"] = *req.FrequencyPenalty
+	}
+	if req.PresencePenalty != nil {
+		body["presence_penalty"] = *req.PresencePenalty
+	}
+	if req.Seed != nil {
+		body["seed"] = *req.Seed
+	}
+	if len(req.Stop) > 0 {
+		body["stop"] = req.Stop
+	}
+	if req.Stream {
+		body["stream_options"] = map[string]any{"include_usage": true}
+	}
+	if len(req.Extra) > 0 && string(req.Extra) != "null" {
+		var extra map[string]any
+		if err := json.Unmarshal(req.Extra, &extra); err != nil {
+			http.Error(w, `{"error":"extra must be a JSON object"}`, http.StatusBadRequest)
+			return
+		}
+		for k, v := range extra {
+			if k == "messages" {
+				continue
+			}
+			body[k] = v
 		}
 	}
-	if !hasSystem && sysPrompt != "" {
-		messages = append(messages, openai.ChatCompletionMessage{
-			Role:    openai.ChatMessageRoleSystem,
-			Content: sysPrompt,
-		})
-	}
-	messages = append(messages, req.Messages...)
 
-	config := openai.DefaultConfig(apiKey)
-	config.BaseURL = baseURL
-	client := openai.NewClientWithConfig(config)
-
-	ctx, cancel := context.WithTimeout(r.Context(), 120*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), 180*time.Second)
 	defer cancel()
 
 	if req.Stream {
-		streamChat(w, ctx, client, messages)
+		streamChat(w, ctx, body)
 		return
 	}
 
-	// Non-streaming
-	resp, err := client.CreateChatCompletion(ctx, openai.ChatCompletionRequest{
-		Model:    model,
-		Messages: messages,
-	})
+	started := time.Now()
+	resp, raw, hdrs, status, err := providerJSON(ctx, body)
+	meta := map[string]any{
+		"status":     status,
+		"latency_ms": time.Since(started).Milliseconds(),
+		"headers":    hdrs,
+		"request":    sanitizeRequest(body),
+		"raw":        raw,
+	}
 	if err != nil {
-		log.Printf("OpenAI error: %v", err)
-		http.Error(w, fmt.Sprintf(`{"error":"%s"}`, escapeJSON(err.Error())), http.StatusInternalServerError)
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": err.Error(), "meta": meta})
 		return
 	}
-
-	w.Header().Set("Content-Type", "application/json")
-	json.NewEncoder(w).Encode(map[string]any{
-		"content": resp.Choices[0].Message.Content,
-		"model":   resp.Model,
-		"usage":   resp.Usage,
+	content, usage, finish, respModel, respID := extractCompletion(resp)
+	meta["usage"] = usage
+	meta["finish_reason"] = finish
+	meta["model"] = respModel
+	meta["id"] = respID
+	writeJSON(w, http.StatusOK, map[string]any{
+		"content": content,
+		"model":   respModel,
+		"usage":   usage,
+		"meta":    meta,
 	})
 }
 
-func streamChat(w http.ResponseWriter, ctx context.Context, client *openai.Client, messages []openai.ChatCompletionMessage) {
+func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any) {
 	w.Header().Set("Content-Type", "text/event-stream")
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
@@ -159,468 +326,340 @@ func streamChat(w http.ResponseWriter, ctx context.Context, client *openai.Clien
 		return
 	}
 
-	stream, err := client.CreateChatCompletionStream(ctx, openai.ChatCompletionRequest{
-		Model:    model,
-		Messages: messages,
-		Stream:   true,
-	})
+	writeEvent := func(v any) {
+		b, err := json.Marshal(v)
+		if err != nil {
+			return
+		}
+		fmt.Fprintf(w, "data: %s\n\n", b)
+		flusher.Flush()
+	}
+
+	started := time.Now()
+	resp, usedStreamOptions, err := providerStream(ctx, body, true)
 	if err != nil {
 		log.Printf("Stream error: %v", err)
-		fmt.Fprintf(w, "data: {\"error\":%q}\n\n", err.Error())
+		writeEvent(map[string]any{"error": err.Error()})
+		fmt.Fprintf(w, "data: [DONE]\n\n")
 		flusher.Flush()
 		return
 	}
-	defer stream.Close()
+	defer resp.Body.Close()
 
-	for {
-		response, err := stream.Recv()
-		if err == io.EOF {
-			fmt.Fprintf(w, "data: [DONE]\n\n")
-			flusher.Flush()
-			return
+	notes := []string{}
+	if !usedStreamOptions {
+		notes = append(notes, "Провайдер не принял stream_options.include_usage — повторили запрос без него. Счётчики токенов могут прийти неполными.")
+	}
+
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		errBody, _ := io.ReadAll(io.LimitReader(resp.Body, 1<<20))
+		writeEvent(map[string]any{
+			"error": fmt.Sprintf("provider %s: %s", resp.Status, trimForErr(errBody)),
+			"meta": map[string]any{
+				"status":  resp.StatusCode,
+				"headers": interestingHeaders(resp.Header),
+				"raw":     json.RawMessage(fallbackRaw(errBody)),
+				"request": sanitizeRequest(body),
+				"notes":   notes,
+			},
+		})
+		fmt.Fprintf(w, "data: [DONE]\n\n")
+		flusher.Flush()
+		return
+	}
+
+	scanner := bufio.NewScanner(resp.Body)
+	scanner.Buffer(make([]byte, 0, 64*1024), 2<<20)
+
+	var (
+		rawEvents    []json.RawMessage
+		usage        any
+		finishReason any
+		respModel    any
+		respID       any
+		ttftMs       int64
+		gotFirst     bool
+	)
+
+	for scanner.Scan() {
+		line := scanner.Text()
+		if line == "" || strings.HasPrefix(line, ":") {
+			continue
 		}
-		if err != nil {
-			log.Printf("Stream recv error: %v", err)
-			fmt.Fprintf(w, "data: {\"error\":%q}\n\n", err.Error())
-			flusher.Flush()
-			return
+		if !strings.HasPrefix(line, "data:") {
+			continue
+		}
+		data := strings.TrimSpace(strings.TrimPrefix(line, "data:"))
+		if data == "" || data == "[DONE]" {
+			continue
 		}
 
-		if len(response.Choices) > 0 {
-			delta := response.Choices[0].Delta.Content
-			if delta != "" {
-				payload, _ := json.Marshal(map[string]string{"content": delta})
-				fmt.Fprintf(w, "data: %s\n\n", payload)
-				flusher.Flush()
+		rawEvents = append(rawEvents, json.RawMessage(append([]byte(nil), data...)))
+
+		var ev map[string]any
+		if err := json.Unmarshal([]byte(data), &ev); err != nil {
+			continue
+		}
+		if !gotFirst {
+			gotFirst = true
+			ttftMs = time.Since(started).Milliseconds()
+		}
+		if id, ok := ev["id"]; ok && respID == nil {
+			respID = id
+		}
+		if m, ok := ev["model"]; ok && respModel == nil {
+			respModel = m
+		}
+		if u, ok := ev["usage"]; ok && u != nil {
+			usage = u
+		}
+		if choices, ok := ev["choices"].([]any); ok {
+			for _, ch := range choices {
+				cm, _ := ch.(map[string]any)
+				if cm == nil {
+					continue
+				}
+				if fr, ok := cm["finish_reason"]; ok && fr != nil {
+					finishReason = fr
+				}
+				delta, _ := cm["delta"].(map[string]any)
+				if delta == nil {
+					continue
+				}
+				if c, ok := delta["content"].(string); ok && c != "" {
+					writeEvent(map[string]any{"type": "delta", "content": c})
+				}
+				// Some providers put reasoning in a separate field.
+				if c, ok := delta["reasoning_content"].(string); ok && c != "" {
+					writeEvent(map[string]any{"type": "reasoning", "content": c})
+				}
+				if c, ok := delta["reasoning"].(string); ok && c != "" {
+					writeEvent(map[string]any{"type": "reasoning", "content": c})
+				}
 			}
 		}
+		if errMsg := extractError(ev); errMsg != "" {
+			writeEvent(map[string]any{"error": errMsg})
+		}
+	}
+	if err := scanner.Err(); err != nil && ctx.Err() == nil {
+		writeEvent(map[string]any{"error": err.Error()})
+	}
+
+	writeEvent(map[string]any{
+		"type": "meta",
+		"meta": map[string]any{
+			"status":      resp.StatusCode,
+			"latency_ms":  time.Since(started).Milliseconds(),
+			"ttft_ms":     ttftMs,
+			"headers":     interestingHeaders(resp.Header),
+			"request":     sanitizeRequest(body),
+			"usage":       usage,
+			"finish_reason": finishReason,
+			"model":       respModel,
+			"id":          respID,
+			"notes":       notes,
+			"raw_events":  rawEvents,
+			"event_count": len(rawEvents),
+		},
+	})
+	fmt.Fprintf(w, "data: [DONE]\n\n")
+	flusher.Flush()
+}
+
+func providerStream(ctx context.Context, body map[string]any, tryUsage bool) (*http.Response, bool, error) {
+	payload := cloneMap(body)
+	if tryUsage {
+		payload["stream_options"] = map[string]any{"include_usage": true}
+	} else {
+		delete(payload, "stream_options")
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return nil, tryUsage, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL("/chat/completions"), bytes.NewReader(raw))
+	if err != nil {
+		return nil, tryUsage, err
+	}
+	applyAuth(req)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "text/event-stream")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, tryUsage, err
+	}
+	if tryUsage && resp.StatusCode == http.StatusBadRequest {
+		io.Copy(io.Discard, resp.Body)
+		resp.Body.Close()
+		return providerStream(ctx, body, false)
+	}
+	return resp, tryUsage, nil
+}
+
+func providerJSON(ctx context.Context, body map[string]any) (map[string]any, json.RawMessage, map[string]string, int, error) {
+	rawReq, err := json.Marshal(body)
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, apiURL("/chat/completions"), bytes.NewReader(rawReq))
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	applyAuth(req)
+	req.Header.Set("Content-Type", "application/json")
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return nil, nil, nil, 0, err
+	}
+	defer resp.Body.Close()
+	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 8<<20))
+	hdrs := interestingHeaders(resp.Header)
+	var asMap map[string]any
+	_ = json.Unmarshal(raw, &asMap)
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		msg := trimForErr(raw)
+		if asMap != nil {
+			if e := extractError(asMap); e != "" {
+				msg = e
+			}
+		}
+		return asMap, json.RawMessage(fallbackRaw(raw)), hdrs, resp.StatusCode, fmt.Errorf("provider %s: %s", resp.Status, msg)
+	}
+	if asMap == nil {
+		return nil, json.RawMessage(fallbackRaw(raw)), hdrs, resp.StatusCode, fmt.Errorf("provider returned non-JSON")
+	}
+	return asMap, json.RawMessage(fallbackRaw(raw)), hdrs, resp.StatusCode, nil
+}
+
+func extractCompletion(resp map[string]any) (content string, usage any, finish any, model any, id any) {
+	usage = resp["usage"]
+	model = resp["model"]
+	id = resp["id"]
+	choices, _ := resp["choices"].([]any)
+	if len(choices) == 0 {
+		return
+	}
+	ch, _ := choices[0].(map[string]any)
+	if ch == nil {
+		return
+	}
+	finish = ch["finish_reason"]
+	if msg, ok := ch["message"].(map[string]any); ok {
+		if c, ok := msg["content"].(string); ok {
+			content = c
+		}
+	}
+	return
+}
+
+func extractError(ev map[string]any) string {
+	switch e := ev["error"].(type) {
+	case string:
+		return e
+	case map[string]any:
+		if m, ok := e["message"].(string); ok {
+			return m
+		}
+		b, _ := json.Marshal(e)
+		return string(b)
+	}
+	return ""
+}
+
+func applyAuth(req *http.Request) {
+	req.Header.Set("Authorization", "Bearer "+apiKey)
+	req.Header.Set("User-Agent", "go-web-ai-chat/research")
+	if v := os.Getenv("OPENAI_HTTP_REFERER"); v != "" {
+		req.Header.Set("HTTP-Referer", v)
+	}
+	if v := os.Getenv("OPENAI_X_TITLE"); v != "" {
+		req.Header.Set("X-Title", v)
 	}
 }
 
-func escapeJSON(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b[1 : len(b)-1])
+func sanitizeRequest(body map[string]any) map[string]any {
+	out := cloneMap(body)
+	if msgs, ok := out["messages"].([]ChatMessage); ok {
+		slim := make([]map[string]any, 0, len(msgs))
+		for _, m := range msgs {
+			slim = append(slim, map[string]any{
+				"role":        m.Role,
+				"chars":       len(m.Content),
+				"preview":     trimPreview(m.Content, 240),
+				"content":     m.Content,
+			})
+		}
+		out["messages"] = slim
+	}
+	return out
 }
 
-const indexHTML = `<!DOCTYPE html>
-<html lang="ru">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>AI Chat — Golang + Grok</title>
-  <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
-  <script src="https://cdn.jsdelivr.net/npm/dompurify@3.1.6/dist/purify.min.js"></script>
-  <style>
-    :root {
-      --bg: #0f0f12;
-      --surface: #1a1a1f;
-      --surface2: #242429;
-      --border: #2e2e35;
-      --text: #e8e8ed;
-      --text-muted: #9898a6;
-      --accent: #7c5cff;
-      --accent-hover: #9478ff;
-      --user-bg: #2a2150;
-      --assistant-bg: #1e1e24;
-      --danger: #ff5c5c;
-      --success: #3dd68c;
-    }
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-      background: var(--bg);
-      color: var(--text);
-      height: 100vh;
-      display: flex;
-      flex-direction: column;
-    }
-    header {
-      padding: 12px 20px;
-      background: var(--surface);
-      border-bottom: 1px solid var(--border);
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      gap: 12px;
-    }
-    header h1 {
-      font-size: 1.15rem;
-      font-weight: 600;
-      display: flex;
-      align-items: center;
-      gap: 8px;
-    }
-    header h1 span.logo {
-      background: linear-gradient(135deg, #7c5cff, #00d4ff);
-      -webkit-background-clip: text;
-      -webkit-text-fill-color: transparent;
-      font-weight: 700;
-    }
-    .status {
-      font-size: 0.8rem;
-      color: var(--text-muted);
-      display: flex;
-      align-items: center;
-      gap: 6px;
-    }
-    .status .dot {
-      width: 8px; height: 8px; border-radius: 50%;
-      background: var(--danger);
-    }
-    .status.ok .dot { background: var(--success); }
-    #chat {
-      flex: 1;
-      overflow-y: auto;
-      padding: 20px;
-      display: flex;
-      flex-direction: column;
-      gap: 16px;
-      scroll-behavior: smooth;
-    }
-    .msg {
-      max-width: 780px;
-      width: 100%;
-      margin: 0 auto;
-      display: flex;
-      gap: 12px;
-      animation: fadeIn 0.25s ease;
-    }
-    @keyframes fadeIn {
-      from { opacity: 0; transform: translateY(6px); }
-      to { opacity: 1; transform: translateY(0); }
-    }
-    .msg.user { flex-direction: row-reverse; }
-    .avatar {
-      width: 36px; height: 36px; border-radius: 10px;
-      display: flex; align-items: center; justify-content: center;
-      font-size: 1.1rem; flex-shrink: 0;
-      background: var(--surface2);
-    }
-    .msg.user .avatar { background: var(--accent); }
-    .bubble {
-      padding: 12px 16px;
-      border-radius: 16px;
-      line-height: 1.55;
-      font-size: 0.95rem;
-      word-wrap: break-word;
-      overflow-x: auto;
-    }
-    .msg.user .bubble {
-      background: var(--user-bg);
-      border-bottom-right-radius: 4px;
-    }
-    .msg.assistant .bubble {
-      background: var(--assistant-bg);
-      border: 1px solid var(--border);
-      border-bottom-left-radius: 4px;
-    }
-    .bubble pre {
-      background: #0d0d10;
-      padding: 12px;
-      border-radius: 8px;
-      overflow-x: auto;
-      margin: 8px 0;
-      font-size: 0.85rem;
-    }
-    .bubble code {
-      font-family: "SF Mono", "Fira Code", Consolas, monospace;
-      font-size: 0.88em;
-    }
-    .bubble p { margin: 0.4em 0; }
-    .bubble p:first-child { margin-top: 0; }
-    .bubble p:last-child { margin-bottom: 0; }
-    .bubble ul, .bubble ol { margin: 0.5em 0; padding-left: 1.4em; }
-    .bubble a { color: var(--accent-hover); }
-    .typing {
-      display: flex; gap: 4px; padding: 4px 0;
-    }
-    .typing span {
-      width: 7px; height: 7px; background: var(--text-muted);
-      border-radius: 50%; animation: bounce 1.2s infinite;
-    }
-    .typing span:nth-child(2) { animation-delay: 0.15s; }
-    .typing span:nth-child(3) { animation-delay: 0.3s; }
-    @keyframes bounce {
-      0%, 60%, 100% { transform: translateY(0); }
-      30% { transform: translateY(-5px); }
-    }
-    footer {
-      padding: 12px 20px 20px;
-      background: var(--surface);
-      border-top: 1px solid var(--border);
-    }
-    .input-row {
-      max-width: 780px;
-      margin: 0 auto;
-      display: flex;
-      gap: 10px;
-      align-items: flex-end;
-    }
-    textarea {
-      flex: 1;
-      background: var(--surface2);
-      border: 1px solid var(--border);
-      border-radius: 14px;
-      padding: 12px 16px;
-      color: var(--text);
-      font-size: 0.95rem;
-      font-family: inherit;
-      resize: none;
-      min-height: 48px;
-      max-height: 160px;
-      line-height: 1.4;
-      outline: none;
-      transition: border-color 0.2s;
-    }
-    textarea:focus { border-color: var(--accent); }
-    textarea::placeholder { color: var(--text-muted); }
-    button#send {
-      width: 48px; height: 48px;
-      border: none; border-radius: 14px;
-      background: var(--accent);
-      color: white;
-      cursor: pointer;
-      display: flex; align-items: center; justify-content: center;
-      transition: background 0.2s, transform 0.1s;
-      flex-shrink: 0;
-    }
-    button#send:hover:not(:disabled) { background: var(--accent-hover); }
-    button#send:active:not(:disabled) { transform: scale(0.96); }
-    button#send:disabled { opacity: 0.5; cursor: not-allowed; }
-    .hint {
-      max-width: 780px;
-      margin: 8px auto 0;
-      font-size: 0.75rem;
-      color: var(--text-muted);
-      text-align: center;
-    }
-    .empty {
-      flex: 1;
-      display: flex;
-      flex-direction: column;
-      align-items: center;
-      justify-content: center;
-      gap: 12px;
-      color: var(--text-muted);
-      text-align: center;
-      padding: 40px 20px;
-    }
-    .empty h2 {
-      font-size: 1.4rem;
-      color: var(--text);
-      font-weight: 600;
-    }
-    .empty p { max-width: 360px; line-height: 1.5; }
-    .examples {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      justify-content: center;
-      margin-top: 16px;
-    }
-    .examples button {
-      background: var(--surface2);
-      border: 1px solid var(--border);
-      color: var(--text);
-      padding: 8px 14px;
-      border-radius: 20px;
-      font-size: 0.85rem;
-      cursor: pointer;
-      transition: border-color 0.2s, background 0.2s;
-    }
-    .examples button:hover {
-      border-color: var(--accent);
-      background: var(--user-bg);
-    }
-  </style>
-</head>
-<body>
-  <header>
-    <h1><span class="logo">✦</span> AI Chat <small style="font-weight:400;color:var(--text-muted);font-size:0.85rem">· Golang + Grok</small></h1>
-    <div class="status" id="status"><span class="dot"></span> <span id="statusText">проверка…</span></div>
-  </header>
+func interestingHeaders(h http.Header) map[string]string {
+	out := map[string]string{}
+	for k, vals := range h {
+		lk := strings.ToLower(k)
+		keep := strings.Contains(lk, "rate") ||
+			strings.Contains(lk, "token") ||
+			strings.Contains(lk, "cost") ||
+			strings.Contains(lk, "cache") ||
+			strings.Contains(lk, "request-id") ||
+			strings.Contains(lk, "processing") ||
+			strings.Contains(lk, "remaining") ||
+			strings.Contains(lk, "limit") ||
+			lk == "openai-version" ||
+			lk == "openai-organization" ||
+			lk == "x-request-id"
+		if keep && len(vals) > 0 {
+			out[k] = vals[0]
+		}
+	}
+	return out
+}
 
-  <div id="chat">
-    <div class="empty" id="empty">
-      <h2>Привет! 👋</h2>
-      <p>Это веб-чат на Go с моделью Grok (xAI). Задайте любой вопрос.</p>
-      <div class="examples">
-        <button onclick="ask('Объясни квантовые вычисления простыми словами')">Квантовые вычисления</button>
-        <button onclick="ask('Напиши функцию на Go для быстрой сортировки')">Код на Go</button>
-        <button onclick="ask('Придумай короткий рассказ про робота-повара')">Рассказ</button>
-      </div>
-    </div>
-  </div>
+func cloneMap(in map[string]any) map[string]any {
+	out := make(map[string]any, len(in))
+	for k, v := range in {
+		out[k] = v
+	}
+	return out
+}
 
-  <footer>
-    <div class="input-row">
-      <textarea id="input" rows="1" placeholder="Напишите сообщение… (Enter — отправить, Shift+Enter — новая строка)" autofocus></textarea>
-      <button id="send" title="Отправить">
-        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
-          <line x1="22" y1="2" x2="11" y2="13"></line>
-          <polygon points="22 2 15 22 11 13 2 9 22 2"></polygon>
-        </svg>
-      </button>
-    </div>
-    <div class="hint">Powered by xAI Grok · OpenAI-compatible API · streaming</div>
-  </footer>
+func writeJSON(w http.ResponseWriter, status int, v any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(v)
+}
 
-  <script>
-    const chatEl = document.getElementById('chat');
-    const inputEl = document.getElementById('input');
-    const sendBtn = document.getElementById('send');
-    const emptyEl = document.getElementById('empty');
-    const statusEl = document.getElementById('status');
-    const statusText = document.getElementById('statusText');
+func fallbackRaw(b []byte) []byte {
+	if json.Valid(b) {
+		return b
+	}
+	enc, _ := json.Marshal(string(b))
+	return enc
+}
 
-    let messages = []; // {role, content}
-    let isGenerating = false;
+func trimForErr(b []byte) string {
+	s := strings.TrimSpace(string(b))
+	if len(s) > 800 {
+		return s[:800] + "…"
+	}
+	return s
+}
 
-    // Auto-resize textarea
-    inputEl.addEventListener('input', () => {
-      inputEl.style.height = 'auto';
-      inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + 'px';
-    });
+func trimPreview(s string, n int) string {
+	s = strings.Join(strings.Fields(s), " ")
+	if len(s) <= n {
+		return s
+	}
+	return s[:n] + "…"
+}
 
-    inputEl.addEventListener('keydown', (e) => {
-      if (e.key === 'Enter' && !e.shiftKey) {
-        e.preventDefault();
-        send();
-      }
-    });
-
-    sendBtn.addEventListener('click', send);
-
-    function ask(text) {
-      inputEl.value = text;
-      send();
-    }
-
-    async function checkHealth() {
-      try {
-        const r = await fetch('/api/health');
-        const d = await r.json();
-        if (d.hasKey) {
-          statusEl.classList.add('ok');
-          statusText.textContent = d.model || 'ready';
-        } else {
-          statusText.textContent = 'нет API-ключа';
-        }
-      } catch {
-        statusText.textContent = 'offline';
-      }
-    }
-    checkHealth();
-
-    function addMessage(role, content, isStreaming = false) {
-      if (emptyEl) emptyEl.remove();
-
-      const msg = document.createElement('div');
-      msg.className = 'msg ' + role;
-      const avatar = role === 'user' ? '👤' : '✦';
-      msg.innerHTML = '<div class="avatar">' + avatar + '</div><div class="bubble"></div>';
-      const bubble = msg.querySelector('.bubble');
-      if (isStreaming) {
-        bubble.innerHTML = '<div class="typing"><span></span><span></span><span></span></div>';
-      } else {
-        bubble.innerHTML = renderMarkdown(content);
-      }
-      chatEl.appendChild(msg);
-      chatEl.scrollTop = chatEl.scrollHeight;
-      return bubble;
-    }
-
-    function renderMarkdown(text) {
-      try {
-        const raw = marked.parse(text || '');
-        return DOMPurify.sanitize(raw);
-      } catch {
-        return (text || '').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-      }
-    }
-
-    async function send() {
-      const text = inputEl.value.trim();
-      if (!text || isGenerating) return;
-
-      isGenerating = true;
-      sendBtn.disabled = true;
-      inputEl.value = '';
-      inputEl.style.height = 'auto';
-
-      messages.push({ role: 'user', content: text });
-      addMessage('user', text);
-
-      const bubble = addMessage('assistant', '', true);
-      let fullContent = '';
-
-      try {
-        const res = await fetch('/api/chat', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ messages, stream: true })
-        });
-
-        if (!res.ok) {
-          const err = await res.json().catch(() => ({ error: res.statusText }));
-          throw new Error(err.error || 'Ошибка сервера');
-        }
-
-        const reader = res.body.getReader();
-        const decoder = new TextDecoder();
-        let buffer = '';
-
-        bubble.innerHTML = '';
-
-        const applyDelta = (text) => {
-          if (!text) return;
-          fullContent += text;
-          bubble.innerHTML = renderMarkdown(fullContent);
-          chatEl.scrollTop = chatEl.scrollHeight;
-        };
-
-        const consumeSSE = (chunk, flush) => {
-          buffer += chunk;
-          const lines = buffer.split(/\r?\n/);
-          buffer = flush ? '' : (lines.pop() || '');
-          for (const line of lines) {
-            if (!line.startsWith('data:')) continue;
-            const data = line.slice(5).trim();
-            if (!data || data === '[DONE]') continue;
-            let parsed;
-            try {
-              parsed = JSON.parse(data);
-            } catch {
-              continue;
-            }
-            if (parsed.error) throw new Error(parsed.error);
-            if (typeof parsed.content === 'string') applyDelta(parsed.content);
-          }
-        };
-
-        while (true) {
-          const { done, value } = await reader.read();
-          if (done) {
-            consumeSSE(decoder.decode(), true);
-            break;
-          }
-          consumeSSE(decoder.decode(value, { stream: true }), false);
-        }
-
-        if (!fullContent) {
-          fullContent = '(пустой ответ)';
-          bubble.innerHTML = renderMarkdown(fullContent);
-        }
-        messages.push({ role: 'assistant', content: fullContent });
-      } catch (err) {
-        bubble.innerHTML = '<span style="color:var(--danger)">Ошибка: ' + err.message + '</span>';
-      } finally {
-        isGenerating = false;
-        sendBtn.disabled = false;
-        inputEl.focus();
-      }
-    }
-  </script>
-</body>
-</html>
-`
+func errString(err error) string {
+	if err == nil {
+		return ""
+	}
+	return err.Error()
+}
