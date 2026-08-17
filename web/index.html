@@ -92,14 +92,16 @@
     button { cursor: pointer; }
     button:disabled { opacity: 0.5; cursor: not-allowed; }
     header {
-      padding: 10px 16px;
+      padding: 8px 12px;
       background: var(--header-bg);
       backdrop-filter: blur(14px);
       border-bottom: 1px solid var(--border);
       display: flex;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       align-items: center;
-      gap: 8px;
+      gap: 6px;
+      min-width: 0;
+      overflow-x: auto;
     }
     #chatTitle {
       background: transparent;
@@ -108,25 +110,41 @@
       padding: 4px 8px;
       font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
       font-weight: 600;
-      font-size: 0.88rem;
+      font-size: 0.82rem;
       letter-spacing: -0.3px;
-      min-width: 140px;
-      max-width: 240px;
+      width: 150px;
+      min-width: 90px;
+      max-width: 150px;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+      flex-shrink: 0;
     }
     #chatTitle:hover, #chatTitle:focus { border-color: var(--border); outline: none; }
-    .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .row { display: flex; align-items: center; gap: 5px; flex-wrap: nowrap; min-width: 0; }
     .grow { flex: 1; }
     .ctrl, select.ctrl {
       background: var(--surface2);
       border: 1px solid var(--border);
       border-radius: 10px;
-      padding: 6px 10px;
-      font-size: 0.82rem;
+      padding: 6px 8px;
+      font-size: 0.78rem;
       box-shadow: 0 1px 0 rgba(255,255,255,0.6) inset;
     }
     [data-theme="dark"] .ctrl, [data-theme="dark"] select.ctrl { box-shadow: none; }
     button.ctrl { background: var(--surface2); }
     button.ctrl:hover:not(:disabled) { border-color: var(--accent); color: var(--accent); }
+    button.ctrl.icon, label.ctrl.icon {
+      width: 34px; height: 34px; padding: 0;
+      display: grid; place-items: center;
+      flex-shrink: 0;
+    }
+    button.ctrl.icon svg, label.ctrl.icon svg { width: 16px; height: 16px; }
+    #modelSearch { width: 120px; min-width: 80px; flex-shrink: 1; }
+    #model { width: 200px; min-width: 120px; max-width: 220px; flex: 1 1 160px; }
+    #reasoning { width: 92px; flex-shrink: 0; }
+    #chatList { width: 132px; min-width: 96px; flex-shrink: 0; }
+    .status span#statusText { max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
     button.primary:hover:not(:disabled) { background: var(--accent-hover); }
     button.ghost { background: transparent; border: 1px solid var(--border); }
@@ -437,50 +455,68 @@
     @media (max-width: 720px) {
       #chat { padding: 12px 10px; }
       #rail, #stagePop { display: none; }
-      #chatTitle { max-width: 120px; }
+      #chatTitle { width: 100px; max-width: 100px; }
       body { font-size: 16px; }
     }
   </style>
 </head>
 <body>
   <header>
-    <input id="chatTitle" title="Название чата" />
+    <input id="chatTitle" title="Название чата" maxlength="80" />
     <div class="row grow">
+      <input id="modelSearch" class="ctrl" type="search" placeholder="поиск модели…" title="Фильтр списка моделей" />
       <select id="model" class="ctrl" title="Модель"></select>
-      <button class="ctrl" id="refreshModels" title="Обновить список моделей">↻</button>
+      <button class="ctrl icon" id="refreshModels" title="Обновить список моделей" aria-label="Обновить модели">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>
+      </button>
       <select id="reasoning" class="ctrl" title="Effort как в claude.ai: output_config.effort">
-        <option value="">effort: как у модели</option>
-        <option value="none">effort: выкл</option>
-        <option value="low">effort: Low</option>
-        <option value="medium">effort: Medium</option>
-        <option value="high">effort: High</option>
-        <option value="xhigh">effort: Extra (xhigh)</option>
-        <option value="max">effort: Max</option>
+        <option value="">effort</option>
+        <option value="none">выкл</option>
+        <option value="low">Low</option>
+        <option value="medium">Med</option>
+        <option value="high">High</option>
+        <option value="xhigh">Extra</option>
+        <option value="max">Max</option>
       </select>
-      <button class="ctrl" id="toggleParams">Параметры</button>
+      <button class="ctrl icon" id="toggleParams" title="Параметры" aria-label="Параметры">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><circle cx="4" cy="12" r="2"/><circle cx="12" cy="10" r="2"/><circle cx="20" cy="14" r="2"/></svg>
+      </button>
       <select id="chatList" class="ctrl" title="Сохранённые чаты"></select>
-      <button class="ctrl" id="newChat">Новый</button>
-      <button class="ctrl" id="cloneChat">Клонировать</button>
-      <button class="ctrl" id="deleteChat">Удалить чат</button>
-      <button class="ctrl" id="exportJson">JSON</button>
-      <button class="ctrl" id="exportTxt">Текст</button>
-      <label class="ctrl" style="cursor:pointer">Открыть<input id="importFile" type="file" accept=".json,application/json" hidden /></label>
+      <button class="ctrl icon" id="newChat" title="Новый чат" aria-label="Новый чат">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+      </button>
+      <button class="ctrl icon" id="cloneChat" title="Клонировать чат" aria-label="Клонировать">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><rect x="9" y="9" width="13" height="13" rx="2"/><path d="M5 15H4a2 2 0 01-2-2V4a2 2 0 012-2h9a2 2 0 012 2v1"/></svg>
+      </button>
+      <button class="ctrl icon" id="deleteChat" title="Удалить чат" aria-label="Удалить чат">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="3 6 5 6 21 6"/><path d="M19 6l-1 14a2 2 0 01-2 2H8a2 2 0 01-2-2L5 6"/><path d="M10 11v6M14 11v6"/><path d="M9 6V4a1 1 0 011-1h4a1 1 0 011 1v2"/></svg>
+      </button>
+      <button class="ctrl icon" id="exportJson" title="Скачать JSON" aria-label="JSON">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M8 3h3l2 3h9v15H2V3h6z"/><path d="M8 12h8M8 16h5"/></svg>
+      </button>
+      <button class="ctrl icon" id="exportTxt" title="Скачать текст" aria-label="Текст">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg>
+      </button>
+      <label class="ctrl icon" title="Открыть JSON чата" aria-label="Открыть" style="cursor:pointer">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M22 19a2 2 0 01-2 2H4a2 2 0 01-2-2V5a2 2 0 012-2h5l2 3h9a2 2 0 012 2z"/></svg>
+        <input id="importFile" type="file" accept=".json,application/json" hidden />
+      </label>
     </div>
-    <button class="ctrl" id="themeToggle" title="Светлая / тёмная тема" aria-label="Тема">☀</button>
+    <button class="ctrl icon" id="themeToggle" title="Светлая / тёмная тема" aria-label="Тема">☀</button>
     <div class="status" id="status"><span class="dot"></span><span id="statusText">проверка…</span></div>
   </header>
 
   <section id="params">
     <div class="params-grid">
-      <label class="field">Temperature<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_temperature" type="number" min="0" max="2" step="0.1" placeholder="как у провайдера" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Top P<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_top_p" type="number" min="0" max="1" step="0.1" placeholder="как у провайдера" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Max tokens<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_max_tokens" type="number" min="1" step="128" placeholder="без лимита" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Frequency penalty<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_frequency_penalty" type="number" min="-2" max="2" step="0.1" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Presence penalty<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_presence_penalty" type="number" min="-2" max="2" step="0.1" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Seed<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_seed" type="number" step="1" placeholder="случайный" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Цена входа $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceIn" type="number" min="0" step="0.1" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Цена выхода $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceOut" type="number" min="0" step="0.1" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
-      <label class="field">Цена кэша $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceCache" type="number" min="0" step="0.1" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Temperature<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_temperature" type="number" min="0" max="2" step="0.1" data-default="1" placeholder="дефолт 1" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Top P<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_top_p" type="number" min="0" max="1" step="0.1" data-default="1" placeholder="дефолт 1" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Max tokens<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_max_tokens" type="number" min="1" step="128" data-default="2048" placeholder="без лимита" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Frequency penalty<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_frequency_penalty" type="number" min="-2" max="2" step="0.1" data-default="0" placeholder="дефолт 0" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Presence penalty<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_presence_penalty" type="number" min="-2" max="2" step="0.1" data-default="0" placeholder="дефолт 0" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Seed<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_seed" type="number" step="1" data-default="0" placeholder="случайный" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Цена входа $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceIn" type="number" min="0" step="0.1" data-default="0" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Цена выхода $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceOut" type="number" min="0" step="0.1" data-default="0" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
+      <label class="field">Цена кэша $ / 1M<div class="stepper"><button type="button" data-step="-1">−</button><input id="p_priceCache" type="number" min="0" step="0.1" data-default="0" placeholder="оценка" /><button type="button" data-step="1">+</button></div></label>
       <label class="field" id="systemPrompt">Системный промпт<textarea id="p_system" rows="3"></textarea></label>
       <label class="field" id="extraJson">Доп. JSON — экзотика провайдера, кроме messages<textarea id="p_extra" rows="3" placeholder='{"thinking":{"type":"enabled","budget_tokens":8000}}'></textarea></label>
       <label class="field" id="extraHeaders">Доп. заголовки к провайдеру (JSON)<textarea id="p_headers" rows="3" placeholder='{"x-opencodex-api-key":"ocx-..."}'></textarea></label>
@@ -922,8 +958,9 @@ function renderChatList() {
   const ids = Object.values(chats).sort((a, b) => b.updatedAt - a.updatedAt).map((c) => c.id);
   sel.innerHTML = ids.map((id) => {
     const c = chats[id];
-    const label = (c.title || 'Без названия').slice(0, 48);
-    return `<option value="${id}" ${id === currentId ? 'selected' : ''}>${esc(label)}</option>`;
+    const full = c.title || 'Без названия';
+    const label = full.length > 22 ? full.slice(0, 21) + '…' : full;
+    return `<option value="${id}" ${id === currentId ? 'selected' : ''} title="${esc(full)}">${esc(label)}</option>`;
   }).join('');
 }
 
@@ -1438,21 +1475,43 @@ function importFile(file) {
   reader.readAsText(file);
 }
 
-async function loadModels() {
+function fillModelSelect() {
   const sel = $('model');
+  if (!sel) return;
   const keep = current()?.model || health.model || '';
-  sel.innerHTML = `<option value="${esc(keep)}">${esc(keep || 'загрузка…')}</option>`;
+  const q = ($('modelSearch') && $('modelSearch').value || '').trim().toLowerCase();
+  let list = modelsCache.slice();
+  if (q) {
+    list = list.filter((m) => {
+      const hay = ((m.id || '') + ' ' + (m.owned_by || '')).toLowerCase();
+      return hay.includes(q);
+    });
+  }
+  if (keep && !list.some((m) => m.id === keep)) {
+    const cur = modelsCache.find((m) => m.id === keep) || { id: keep };
+    list.unshift(cur);
+  }
+  if (!list.length) {
+    sel.innerHTML = `<option value="${esc(keep)}">${esc(keep || 'нет совпадений')}</option>`;
+    return;
+  }
+  sel.innerHTML = list.map((m) => {
+    const full = m.owned_by ? `${m.id} · ${m.owned_by}` : m.id;
+    const label = full.length > 42 ? full.slice(0, 41) + '…' : full;
+    return `<option value="${esc(m.id)}" title="${esc(full)}">${esc(label)}</option>`;
+  }).join('');
+  if (keep) sel.value = keep;
+}
+
+async function loadModels() {
+  const keep = current()?.model || health.model || '';
+  $('model').innerHTML = `<option value="${esc(keep)}">${esc(keep || 'загрузка…')}</option>`;
   try {
     const r = await fetch('/api/models');
     const d = await r.json();
     modelsCache = (d.models || []).slice().sort((a, b) => String(a.id || '').localeCompare(b.id || ''));
-    const ids = modelsCache.map((m) => m.id).filter(Boolean);
-    if (keep && !ids.includes(keep)) modelsCache.unshift({ id: keep, owned_by: 'current' });
-    sel.innerHTML = modelsCache.map((m) => {
-      const label = m.owned_by ? `${m.id} · ${m.owned_by}` : m.id;
-      return `<option value="${esc(m.id)}">${esc(label)}</option>`;
-    }).join('');
-    if (keep) sel.value = keep;
+    if (keep && !modelsCache.some((m) => m.id === keep)) modelsCache.unshift({ id: keep, owned_by: 'current' });
+    fillModelSelect();
     if (d.error) noticeError('Список моделей: ' + d.error);
     else toast('Моделей: ' + modelsCache.length);
   } catch (e) {
@@ -1626,14 +1685,25 @@ async function checkHealth() {
   try {
     const r = await fetch('/api/health');
     health = await r.json();
+    let host = '';
+    try { host = new URL(health.baseURL).host; } catch {}
+    $('status').title = [
+      health.hasKey ? 'ключ задан' : 'ключа нет',
+      health.baseURL || '',
+      health.proxy ? 'прокси ' + health.proxy : 'без прокси',
+      'дефолт MODEL=' + (health.model || '—'),
+    ].filter(Boolean).join('\n');
     if (health.hasKey) {
       $('status').classList.add('ok');
-      $('statusText').textContent = (health.model || 'ready') + (health.proxy ? ' · ' + health.proxy : '');
+      $('statusText').textContent = (host || 'онлайн') + (health.proxy ? ' · proxy' : '');
     } else {
-      $('statusText').textContent = 'нет API-ключа';
+      $('status').classList.remove('ok');
+      $('statusText').textContent = 'нет ключа';
     }
   } catch {
+    $('status').classList.remove('ok');
     $('statusText').textContent = 'offline';
+    $('status').title = 'сервер не отвечает';
   }
 }
 
@@ -1681,6 +1751,7 @@ $('themeToggle').addEventListener('click', () => {
 });
 syncThemeButton();
 $('refreshModels').addEventListener('click', loadModels);
+$('modelSearch').addEventListener('input', fillModelSelect);
 $('model').addEventListener('change', () => { current().model = $('model').value; saveStore(); updateHints(); });
 $('reasoning').addEventListener('change', () => {
   current().params.reasoningEffort = $('reasoning').value;
@@ -1697,8 +1768,11 @@ $('params').addEventListener('click', (e) => {
   const min = input.min === '' ? null : Number(input.min);
   const max = input.max === '' ? null : Number(input.max);
   let v = num(input.value);
-  if (v == null) v = dir > 0 ? (min != null ? min : 0) : (max != null ? max : 0);
-  else v += dir * step;
+  if (v == null) {
+    const base = Number(input.dataset.default);
+    v = Number.isFinite(base) ? base : 0;
+  }
+  v += dir * step;
   if (min != null) v = Math.max(min, v);
   if (max != null) v = Math.min(max, v);
   const dec = (String(input.step).split('.')[1] || '').length;
