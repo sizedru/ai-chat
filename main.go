@@ -121,8 +121,8 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 type ChatMessage struct {
-	Role    string `json:"role"`
-	Content string `json:"content"`
+	Role    string          `json:"role"`
+	Content json.RawMessage `json:"content"`
 }
 
 type ChatRequest struct {
@@ -247,7 +247,7 @@ func handleChat(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var req ChatRequest
-	if err := json.NewDecoder(io.LimitReader(r.Body, 8<<20)).Decode(&req); err != nil {
+	if err := json.NewDecoder(io.LimitReader(r.Body, 24<<20)).Decode(&req); err != nil {
 		http.Error(w, `{"error":"invalid json"}`, http.StatusBadRequest)
 		return
 	}
@@ -423,6 +423,9 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 	)
 
 	for scanner.Scan() {
+		if ctx.Err() != nil {
+			break
+		}
 		line := scanner.Text()
 		if line == "" || strings.HasPrefix(line, ":") {
 			continue
@@ -484,6 +487,12 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 	if err := scanner.Err(); err != nil && ctx.Err() == nil {
 		writeEvent(map[string]any{"error": err.Error()})
 	}
+	if ctx.Err() != nil {
+		notes = append(notes, "Поток остановлен: клиент закрыл соединение, запрос к провайдеру отменён.")
+		if finishReason == nil {
+			finishReason = "cancelled"
+		}
+	}
 
 	writeEvent(map[string]any{
 		"type": "meta",
@@ -502,6 +511,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 			"event_count":    len(rawEvents),
 			"provider":       providerFields,
 			"choice":         choiceFields,
+			"aborted":        ctx.Err() != nil,
 		},
 	})
 	fmt.Fprintf(w, "data: [DONE]\n\n")
@@ -687,16 +697,93 @@ func loadEnvExtraHeaders() map[string]string {
 	return out
 }
 
+func summarizeContent(raw json.RawMessage) (chars int, preview string, content any) {
+	if len(raw) == 0 {
+		return 0, "", ""
+	}
+	var s string
+	if json.Unmarshal(raw, &s) == nil {
+		return len(s), trimPreview(s, 240), s
+	}
+	var parts []map[string]any
+	if json.Unmarshal(raw, &parts) != nil {
+		return len(raw), trimPreview(string(raw), 240), json.RawMessage(raw)
+	}
+	var text strings.Builder
+	var images int
+	slim := make([]map[string]any, 0, len(parts))
+	for _, p := range parts {
+		typ, _ := p["type"].(string)
+		switch typ {
+		case "text":
+			t, _ := p["text"].(string)
+			text.WriteString(t)
+			slim = append(slim, map[string]any{"type": "text", "chars": len(t), "text": t})
+		case "image_url":
+			images++
+			url := ""
+			if iu, ok := p["image_url"].(map[string]any); ok {
+				url, _ = iu["url"].(string)
+			}
+			slim = append(slim, map[string]any{
+				"type":        "image_url",
+				"mime":        dataURLMime(url),
+				"approx_bytes": dataURLBytes(url),
+				"url_head":    trimDataURL(url),
+			})
+		default:
+			slim = append(slim, map[string]any{"type": typ})
+		}
+	}
+	preview = trimPreview(text.String(), 200)
+	if images > 0 {
+		if preview != "" {
+			preview += " "
+		}
+		preview += fmt.Sprintf("[%d img]", images)
+	}
+	return text.Len(), preview, slim
+}
+
+func dataURLMime(u string) string {
+	if !strings.HasPrefix(u, "data:") {
+		return "url"
+	}
+	rest := strings.TrimPrefix(u, "data:")
+	mime, _, ok := strings.Cut(rest, ";")
+	if !ok {
+		mime, _, _ = strings.Cut(rest, ",")
+	}
+	return mime
+}
+
+func dataURLBytes(u string) int {
+	i := strings.Index(u, ",")
+	if i < 0 {
+		return len(u)
+	}
+	// base64 expands ~4/3
+	return len(u[i+1:]) * 3 / 4
+}
+
+func trimDataURL(u string) string {
+	if len(u) <= 72 {
+		return u
+	}
+	return u[:48] + "…" + fmt.Sprintf("(%d chars)", len(u))
+}
+
 func sanitizeRequest(body map[string]any) map[string]any {
 	out := cloneMap(body)
 	if msgs, ok := out["messages"].([]ChatMessage); ok {
 		slim := make([]map[string]any, 0, len(msgs))
 		for _, m := range msgs {
+			chars, preview, content := summarizeContent(m.Content)
 			slim = append(slim, map[string]any{
-				"role":        m.Role,
-				"chars":       len(m.Content),
-				"preview":     trimPreview(m.Content, 240),
-				"content":     m.Content,
+				"role":    m.Role,
+				"chars":   chars,
+				"preview": preview,
+				"content": content,
 			})
 		}
 		out["messages"] = slim

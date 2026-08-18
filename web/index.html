@@ -253,7 +253,12 @@
     }
     .mini.icon svg { width: 13px; height: 13px; }
     .mini.icon.lamp.on { color: var(--lamp); background: var(--lamp-bg); }
+    .mini.icon.img.on { color: var(--accent); }
+    .mini.icon.part { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 0.68rem; font-weight: 700; }
+    .mini.icon.part.on { color: var(--accent); background: var(--accent-soft); }
     .mini.icon.danger:hover { color: var(--danger); background: transparent; }
+    .turn.no-user .user-text { opacity: 0.35; }
+    .turn.no-asst .msg.assistant .bubble { opacity: 0.4; }
     .bubble {
       padding: 14px 18px;
       border-radius: 16px;
@@ -402,7 +407,35 @@
       backdrop-filter: blur(14px);
       border-top: 1px solid var(--border);
     }
-    .input-row { max-width: 1180px; margin: 0 auto; display: flex; gap: 10px; align-items: flex-end; }
+    .composer { max-width: 1180px; margin: 0 auto; }
+    .attach-row {
+      display: flex; flex-wrap: wrap; gap: 8px;
+      margin: 0 58px 8px 48px;
+    }
+    .attach-chip {
+      position: relative;
+      width: 72px; height: 72px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border);
+      background: var(--surface2);
+    }
+    .attach-chip img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .attach-chip button {
+      position: absolute; top: 2px; right: 2px;
+      width: 20px; height: 20px; border: none; border-radius: 50%;
+      background: rgba(0,0,0,.55); color: #fff; font-size: 12px; line-height: 1;
+    }
+    .bubble-imgs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+    .bubble-imgs img {
+      max-width: 280px; max-height: 220px;
+      border-radius: 10px; display: block;
+      border: 1px solid var(--border);
+    }
+    .turn.no-img .bubble-imgs { opacity: 0.35; filter: grayscale(0.4); }
+    .mini.icon.img.on { color: var(--accent); }
+    footer.dragover .composer { outline: 2px dashed var(--accent); outline-offset: 4px; border-radius: 16px; }
+    .input-row { display: flex; gap: 10px; align-items: flex-end; }
     textarea#input {
       flex: 1; background: var(--surface2); border: 1px solid var(--border);
       border-radius: 16px; padding: 12px 16px; resize: none;
@@ -418,6 +451,7 @@
     }
     [data-theme="dark"] button#send { box-shadow: none; }
     button#send:hover:not(:disabled) { background: var(--accent-hover); }
+    button#send.stop { background: var(--danger); box-shadow: none; }
     .foot-hint { max-width: 1180px; margin: 8px auto 0; font-size: 0.72rem; color: var(--text-muted); text-align: center; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
     .toast {
       position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%);
@@ -532,11 +566,18 @@
   <div id="stagePop" hidden></div>
 
   <footer>
+    <div class="composer">
+    <div id="attachRow" class="attach-row" hidden></div>
     <div class="input-row">
-      <textarea id="input" rows="1" placeholder="Сообщение… Enter — отправить, Shift+Enter — строка" autofocus></textarea>
+      <button type="button" class="ctrl icon" id="attachBtn" title="Скриншот или картинка" aria-label="Прикрепить картинку">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 01-8.49-8.49l9.19-9.19a4 4 0 015.66 5.66l-9.2 9.19a2 2 0 01-2.83-2.83l8.49-8.48"/></svg>
+      </button>
+      <input id="attachFile" type="file" accept="image/*" multiple hidden />
+      <textarea id="input" rows="1" placeholder="Сообщение или Ctrl+V скриншот… Enter — отправить" autofocus></textarea>
       <button id="send" title="Отправить">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>
       </button>
+    </div>
     </div>
     <div class="foot-hint" id="footHint">Лампочка включает пару вопрос+ответ в следующий запрос. Выключенные реплики остаются в ленте, но не уходят в модель.</div>
     <div id="errBar" hidden><button type="button" id="errToggle">Ошибки</button></div>
@@ -591,6 +632,21 @@ let health = {};
 let chats = {};
 let currentId = null;
 let isGenerating = false;
+let abortCtl = null;
+let pendingImages = [];
+const MAX_ATTACH = 8;
+
+const SEND_SVG = '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><line x1="22" y1="2" x2="11" y2="13"></line><polygon points="22 2 15 22 11 13 2 9 22 2"></polygon></svg>';
+const STOP_SVG = '<svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor"><rect x="6" y="6" width="12" height="12" rx="2"/></svg>';
+
+function setGenerating(on) {
+  isGenerating = on;
+  const btn = $('send');
+  btn.classList.toggle('stop', on);
+  btn.title = on ? 'Остановить генерацию' : 'Отправить';
+  btn.innerHTML = on ? STOP_SVG : SEND_SVG;
+  btn.disabled = false;
+}
 let titleTouched = false;
 
 function uid() { return crypto.randomUUID(); }
@@ -886,6 +942,22 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
 
+function userMessagePayload(user, turn) {
+  if (!user) return null;
+  const sendText = !(turn && turn.sendUser === false);
+  const sendImgs = !(turn && turn.sendImages === false);
+  const text = sendText ? (user.content || '').trim() : '';
+  const images = sendImgs ? (user.images || []) : [];
+  if (!images.length) return text ? { role: 'user', content: text } : null;
+  const parts = [];
+  if (text) parts.push({ type: 'text', text });
+  for (const img of images) {
+    if (img && img.dataUrl) parts.push({ type: 'image_url', image_url: { url: img.dataUrl } });
+  }
+  if (!parts.length) return null;
+  return { role: 'user', content: parts };
+}
+
 function contextMessages(chat, extraUser) {
   const msgs = [];
   if ((chat.systemPrompt || '').trim()) {
@@ -893,8 +965,11 @@ function contextMessages(chat, extraUser) {
   }
   for (const t of chat.turns) {
     if (!t.included) continue;
-    if (t.user && t.user.content) msgs.push({ role: 'user', content: t.user.content });
-    if (t.assistant && t.assistant.content) msgs.push({ role: 'assistant', content: t.assistant.content });
+    const u = userMessagePayload(t.user, t);
+    if (u) msgs.push(u);
+    if (t.sendAssistant !== false && t.assistant && t.assistant.content) {
+      msgs.push({ role: 'assistant', content: t.assistant.content });
+    }
   }
   if (extraUser) msgs.push({ role: 'user', content: extraUser });
   return msgs;
@@ -964,7 +1039,8 @@ function renderChatList() {
   }).join('');
 }
 
-function renderTurns() {
+function renderTurns(opts = {}) {
+  const keepY = opts.keepScroll ? chatEl.scrollTop : null;
   const c = current();
   if (!c.turns.length) {
     chatEl.innerHTML = `<div class="empty" id="empty"><h2>Исследовательский чат</h2>
@@ -976,7 +1052,7 @@ function renderTurns() {
   chatEl.innerHTML = html;
   bindTurnEvents();
   renderRail();
-  chatEl.scrollTop = chatEl.scrollHeight;
+  chatEl.scrollTop = keepY != null ? keepY : chatEl.scrollHeight;
 }
 
 function usagePills(turn) {
@@ -1005,6 +1081,7 @@ function usagePills(turn) {
   if (turn.meta.latency_ms) bits.push(`всего <b>${turn.meta.latency_ms} мс</b>`);
   const fr = turn.meta.finish_reason;
   if (fr) bits.push(`стоп <b>${esc(String(fr))}</b>`);
+  if (turn.stopped || fr === 'cancelled') bits.push('<b>прервано</b>');
   const sentEffort = sentEffortOf(turn);
   if (sentEffort) bits.push(`effort <b>${esc(sentEffort)}</b>`);
   return bits.length ? `<div class="stats">${bits.join(' · ')}</div>` : '';
@@ -1075,11 +1152,36 @@ function emptyReplyNote(turn) {
       + (max != null ? ', max_tokens=' + max : '')
       + '. Лимит съели до видимого текста. Для размышлений нужен запас: thinking + сам ответ.)';
   }
+  if (turn.stopped || fr === 'cancelled') return '(прервано)';
   return '(пустой ответ)';
 }
 
+function renderUserBody(user) {
+  const imgs = (user.images || []).filter((i) => i && i.dataUrl);
+  const text = user.content || '';
+  let html = '';
+  if (imgs.length) {
+    html += '<div class="bubble-imgs">' + imgs.map((i) =>
+      `<img src="${i.dataUrl}" alt="${esc(i.name || 'скриншот')}" title="${esc((i.name || 'скрин') + (i.bytes ? ' · ' + Math.round(i.bytes / 1024) + ' КБ' : ''))}" />`
+    ).join('') + '</div>';
+  }
+  if (text) html += '<div class="user-text">' + esc(text).replace(/\n/g, '<br>') + '</div>';
+  if (!html) html = '<span class="explain">скриншот</span>';
+  return html;
+}
+
 function pairActs(t) {
-  return `<button class="mini icon lamp ${t.included ? 'on' : ''}" data-act="lamp" title="${t.included ? 'В контексте — нажмите, чтобы исключить пару' : 'Исключено — нажмите, чтобы вернуть в контекст'}">${lampSvg()}</button>
+  const hasImg = t.user && t.user.images && t.user.images.length;
+  const imgOn = t.sendImages !== false;
+  const qOn = t.sendUser !== false;
+  const aOn = t.sendAssistant !== false;
+  const imgBtn = hasImg
+    ? `<button class="mini icon img ${imgOn ? 'on' : ''}" data-act="imgs" title="${imgOn ? 'Картинки уйдут — нажмите, чтобы не слать вложения (текст отдельно, кнопка Q)' : 'Картинки не уходят, текст вопроса не тронут'}">${imgSvg()}</button>`
+    : '';
+  return `<button class="mini icon lamp ${t.included ? 'on' : ''}" data-act="lamp" title="${t.included ? 'Пара в контексте — выключить всю пару' : 'Пара исключена целиком'}">${lampSvg()}</button>
+          <button class="mini icon part ${qOn ? 'on' : ''}" data-act="user" title="${qOn ? 'Текст вопроса уйдёт — картинки не трогает (кнопка кадра)' : 'Текст вопроса не уходит, картинки если включены — уйдут'}">Q</button>
+          <button class="mini icon part ${aOn ? 'on' : ''}" data-act="asst" title="${aOn ? 'Ответ модели уйдёт — нажмите, чтобы не слать' : 'Ответ модели не уходит'}">A</button>
+          ${imgBtn}
           <button class="mini icon danger" data-act="del-turn" title="Удалить вопрос и ответ">${trashSvg()}</button>`;
 }
 
@@ -1093,7 +1195,7 @@ function renderTurn(t) {
           <button class="mini icon" data-act="copy" data-half="user" title="Копировать">${copySvg()}</button>
         </span>
       </div>
-      <div class="bubble">${esc(t.user.content).replace(/\n/g, '<br>')}</div>
+      <div class="bubble">${renderUserBody(t.user)}</div>
     </div>` : '';
   const streaming = t.streaming;
   const reasoning = renderReasoning(t.reasoning, streaming);
@@ -1111,16 +1213,27 @@ function renderTurn(t) {
         </span>
       </div>
       <div class="bubble" data-role="bubble">${body}</div>
-      ${usagePills(t)}
+      ${usagePills(t) || ((t.stopped || t.meta?.finish_reason === 'cancelled') ? '<div class="stats"><b>прервано</b></div>' : '')}
       ${t.meta || t.request ? renderLogs(t) : ''}
     </div>` : '';
-  return `<article class="turn ${t.included ? '' : 'off'}" data-id="${t.id}">${user}${assistant}</article>`;
+  const cls = [
+    'turn',
+    t.included ? '' : 'off',
+    t.sendUser === false ? 'no-user' : '',
+    t.sendAssistant === false ? 'no-asst' : '',
+    t.sendImages === false ? 'no-img' : '',
+  ].filter(Boolean).join(' ');
+  return `<article class="${cls}" data-id="${t.id}">${user}${assistant}</article>`;
 }
 
 function renderReasoning(text, streaming) {
   if (!text) return '';
   const label = streaming ? 'Рассуждение…' : 'Рассуждение';
   return `<details class="reasoning"><summary>${label}</summary><div class="reasoning-body">${esc(text)}</div></details>`;
+}
+
+function imgSvg() {
+  return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="M21 15l-5-5L5 21"/></svg>`;
 }
 
 function lampSvg() {
@@ -1223,7 +1336,51 @@ function onTurnClick(e) {
   const act = btn.dataset.act;
   if (act === 'lamp') {
     turn.included = !turn.included;
-    saveStore(); renderTurns(); writeParamsToForm();
+    saveStore();
+    turnEl.classList.toggle('off', !turn.included);
+    const lamp = turnEl.querySelector('[data-act="lamp"]');
+    if (lamp) {
+      lamp.classList.toggle('on', turn.included);
+      lamp.title = turn.included
+        ? 'В контексте — нажмите, чтобы исключить пару'
+        : 'Исключено — нажмите, чтобы вернуть в контекст';
+    }
+    updateHints();
+    renderRail();
+  } else if (act === 'user') {
+    turn.sendUser = turn.sendUser === false;
+    saveStore();
+    turnEl.classList.toggle('no-user', turn.sendUser === false);
+    const b = turnEl.querySelector('[data-act="user"]');
+    if (b) {
+      b.classList.toggle('on', turn.sendUser !== false);
+      b.title = turn.sendUser !== false
+        ? 'Текст вопроса уйдёт — картинки не трогает (кнопка кадра)'
+        : 'Текст вопроса не уходит, картинки если включены — уйдут';
+    }
+    updateHints();
+  } else if (act === 'asst') {
+    turn.sendAssistant = turn.sendAssistant === false;
+    saveStore();
+    turnEl.classList.toggle('no-asst', turn.sendAssistant === false);
+    const b = turnEl.querySelector('[data-act="asst"]');
+    if (b) {
+      b.classList.toggle('on', turn.sendAssistant !== false);
+      b.title = turn.sendAssistant !== false ? 'Ответ уйдёт — нажмите, чтобы не слать' : 'Ответ не уходит';
+    }
+    updateHints();
+  } else if (act === 'imgs') {
+    turn.sendImages = turn.sendImages === false;
+    saveStore();
+    turnEl.classList.toggle('no-img', turn.sendImages === false);
+    const btn = turnEl.querySelector('[data-act="imgs"]');
+    if (btn) {
+      btn.classList.toggle('on', turn.sendImages !== false);
+      btn.title = turn.sendImages !== false
+        ? 'Картинки уйдут — нажмите, чтобы не слать вложения (текст отдельно, кнопка Q)'
+        : 'Картинки не уходят, текст вопроса не тронут';
+    }
+    updateHints();
   } else if (act === 'del-turn') {
     if (!confirm('Удалить этот вопрос и ответ?')) return;
     chat.turns = chat.turns.filter((t) => t.id !== id);
@@ -1252,8 +1409,14 @@ function onTurnClick(e) {
 function humanLog(turn) {
   const lines = [];
   lines.push('=== Пара вопрос + ответ ===');
-  lines.push('В контексте: ' + (turn.included ? 'да' : 'нет'));
-  if (turn.user) lines.push('\n— Вопрос —\n' + turn.user.content);
+  lines.push('В контексте: ' + (turn.included ? 'да' : 'нет')
+    + ' · Q ' + (turn.sendUser === false ? 'выкл' : 'вкл')
+    + ' · A ' + (turn.sendAssistant === false ? 'выкл' : 'вкл')
+    + ' · img ' + (turn.sendImages === false ? 'выкл' : 'вкл'));
+  if (turn.user) {
+    const nimg = (turn.user.images || []).length;
+    lines.push('\n— Вопрос —\n' + (turn.user.content || '') + (nimg ? '\n[' + nimg + ' изобр.]' : ''));
+  }
   if (turn.assistant) lines.push('\n— Ответ —\n' + turn.assistant.content);
   if (turn.reasoning) lines.push('\n— Рассуждение —\n' + turn.reasoning);
   if (turn.request) {
@@ -1559,22 +1722,133 @@ function buildPayload(messages) {
   return payload;
 }
 
+function slimOutgoingMessage(m) {
+  if (typeof m.content === 'string') {
+    return { role: m.role, chars: m.content.length, content: m.content };
+  }
+  if (!Array.isArray(m.content)) return { role: m.role, content: m.content };
+  return {
+    role: m.role,
+    content: m.content.map((p) => {
+      if (p.type === 'text') return { type: 'text', chars: (p.text || '').length, text: p.text };
+      if (p.type === 'image_url') {
+        const url = (p.image_url && p.image_url.url) || '';
+        return { type: 'image_url', chars: url.length, url_head: url.slice(0, 40) + '…' };
+      }
+      return { type: p.type };
+    }),
+  };
+}
+
+function stopGeneration() {
+  if (abortCtl) abortCtl.abort();
+}
+
+function renderPending() {
+  const row = $('attachRow');
+  if (!row) return;
+  if (!pendingImages.length) {
+    row.hidden = true;
+    row.innerHTML = '';
+    return;
+  }
+  row.hidden = false;
+  row.innerHTML = pendingImages.map((img, i) =>
+    `<div class="attach-chip"><img src="${img.dataUrl}" alt=""><button type="button" data-rm="${i}" title="Убрать">×</button></div>`
+  ).join('');
+}
+
+function addPending(img) {
+  if (!img || !img.dataUrl) return;
+  if (pendingImages.length >= MAX_ATTACH) {
+    toast('Максимум ' + MAX_ATTACH + ' картинок');
+    return;
+  }
+  pendingImages.push(img);
+  renderPending();
+}
+
+function resizeDataUrl(dataUrl, name, mime) {
+  return new Promise((resolve) => {
+    const im = new Image();
+    im.onload = () => {
+      const max = 1920;
+      let w = im.width, h = im.height;
+      if (w > max || h > max) {
+        const s = max / Math.max(w, h);
+        w = Math.round(w * s);
+        h = Math.round(h * s);
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      canvas.getContext('2d').drawImage(im, 0, 0, w, h);
+      const big = dataUrl.length > 1600000;
+      const outType = big ? 'image/jpeg' : (mime && mime.startsWith('image/') ? mime : 'image/png');
+      const out = canvas.toDataURL(outType === 'image/jpeg' ? 'image/jpeg' : outType, 0.88);
+      resolve({
+        name: name || 'screenshot.png',
+        mime: outType,
+        dataUrl: out,
+        w, h,
+        bytes: Math.round((out.length - Math.max(out.indexOf(','), 0)) * 3 / 4),
+      });
+    };
+    im.onerror = () => resolve({
+      name: name || 'screenshot.png',
+      mime: mime || 'image/png',
+      dataUrl,
+      bytes: Math.round(dataUrl.length * 3 / 4),
+    });
+    im.src = dataUrl;
+  });
+}
+
+function fileToImage(file) {
+  if (!file || !String(file.type || '').startsWith('image/')) return Promise.resolve(null);
+  return new Promise((resolve, reject) => {
+    const fr = new FileReader();
+    fr.onload = () => resizeDataUrl(String(fr.result), file.name || 'screenshot.png', file.type).then(resolve, reject);
+    fr.onerror = () => reject(fr.error);
+    fr.readAsDataURL(file);
+  });
+}
+
+async function ingestFiles(files) {
+  for (const f of files) {
+    try {
+      const img = await fileToImage(f);
+      if (img) addPending(img);
+    } catch (e) {
+      noticeError('Картинка не прочиталась: ' + e.message);
+    }
+  }
+}
+
 async function send() {
+  if (isGenerating) {
+    stopGeneration();
+    return;
+  }
   const text = inputEl.value.trim();
-  if (!text || isGenerating) return;
+  if (!text && !pendingImages.length) return;
   readParamsFromForm();
   const chat = current();
   const maxTok = num(chat.params.max_tokens);
   if (maxTok != null && maxTok < 32) {
     if (!confirm('max_tokens=' + maxTok + ' — ответ почти наверняка будет пустым или обрезанным (как finish_reason=length). Отправить всё равно?')) return;
   }
-  isGenerating = true;
-  $('send').disabled = true;
+  abortCtl = new AbortController();
+  setGenerating(true);
   inputEl.value = '';
   inputEl.style.height = 'auto';
 
+  const images = pendingImages.slice();
+  pendingImages = [];
+  renderPending();
+
   if (!chat.titleTouched) {
-    chat.title = text.slice(0, 48);
+    chat.title = (text || 'скриншот').slice(0, 48);
     $('chatTitle').value = chat.title;
   }
 
@@ -1582,7 +1856,7 @@ async function send() {
     id: uid(),
     included: true,
     at: now(),
-    user: { content: text, at: now() },
+    user: { content: text, at: now(), images },
     assistant: { content: '', at: now() },
     reasoning: '',
     streaming: true,
@@ -1597,13 +1871,15 @@ async function send() {
     turn.streaming = false;
     turn.assistant.content = '';
     turn.meta = { error: e.message };
-    isGenerating = false;
-    $('send').disabled = false;
+    pendingImages = images.concat(pendingImages);
+    renderPending();
+    setGenerating(false);
+    abortCtl = null;
     saveStore(); renderTurns();
     noticeError(e.message);
     return;
   }
-  turn.request = { ...payload, messages: payload.messages.map((m) => ({ role: m.role, chars: m.content.length, content: m.content })) };
+  turn.request = { ...payload, messages: payload.messages.map(slimOutgoingMessage) };
   saveStore();
   renderTurns();
   renderChatList();
@@ -1613,6 +1889,7 @@ async function send() {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(payload),
+      signal: abortCtl.signal,
     });
     if (!res.ok) {
       const err = await res.json().catch(() => ({ error: res.statusText }));
@@ -1653,14 +1930,24 @@ async function send() {
     if (!turn.assistant.content) turn.assistant.content = turn.meta?.error ? '' : emptyReplyNote(turn);
     turn.assistant.at = now();
   } catch (err) {
-    turn.meta = { ...(turn.meta || {}), error: err.message };
-    if (!turn.assistant.content) turn.assistant.content = 'Ошибка: ' + err.message;
-    else turn.assistant.content += '\n\nОшибка: ' + err.message;
-    noticeError(err.message);
+    const aborted = err && (err.name === 'AbortError' || (abortCtl && abortCtl.signal.aborted));
+    if (aborted) {
+      turn.stopped = true;
+      turn.meta = { ...(turn.meta || {}), finish_reason: 'cancelled', aborted: true };
+      const mark = '\n\n*(прервано)*';
+      if (!turn.assistant.content) turn.assistant.content = '(прервано)';
+      else if (!turn.assistant.content.includes('прервано')) turn.assistant.content += mark;
+    } else {
+      turn.meta = { ...(turn.meta || {}), error: err.message };
+      if (!turn.assistant.content) turn.assistant.content = 'Ошибка: ' + err.message;
+      else turn.assistant.content += '\n\nОшибка: ' + err.message;
+      noticeError(err.message);
+    }
+    turn.assistant.at = now();
   } finally {
     turn.streaming = false;
-    isGenerating = false;
-    $('send').disabled = false;
+    abortCtl = null;
+    setGenerating(false);
     inputEl.focus();
     saveStore();
     renderTurns();
@@ -1707,12 +1994,57 @@ async function checkHealth() {
   }
 }
 
+$('attachBtn').addEventListener('click', () => $('attachFile').click());
+$('attachFile').addEventListener('change', (e) => {
+  ingestFiles(e.target.files || []);
+  e.target.value = '';
+});
+$('attachRow').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-rm]');
+  if (!btn) return;
+  pendingImages.splice(Number(btn.dataset.rm), 1);
+  renderPending();
+});
+inputEl.addEventListener('paste', (e) => {
+  const items = e.clipboardData && e.clipboardData.items;
+  if (!items) return;
+  const files = [];
+  for (const it of items) {
+    if (it.type && it.type.startsWith('image/')) {
+      const f = it.getAsFile();
+      if (f) files.push(f);
+    }
+  }
+  if (files.length) {
+    e.preventDefault();
+    ingestFiles(files);
+  }
+});
+const footerEl = document.querySelector('footer');
+['dragenter', 'dragover'].forEach((ev) => {
+  footerEl.addEventListener(ev, (e) => {
+    if (![...e.dataTransfer.types].includes('Files')) return;
+    e.preventDefault();
+    footerEl.classList.add('dragover');
+  });
+});
+footerEl.addEventListener('dragleave', (e) => {
+  if (!footerEl.contains(e.relatedTarget)) footerEl.classList.remove('dragover');
+});
+footerEl.addEventListener('drop', (e) => {
+  e.preventDefault();
+  footerEl.classList.remove('dragover');
+  ingestFiles(e.dataTransfer.files || []);
+});
 inputEl.addEventListener('input', () => {
   inputEl.style.height = 'auto';
   inputEl.style.height = Math.min(inputEl.scrollHeight, 160) + 'px';
 });
 inputEl.addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(); }
+  if (e.key === 'Enter' && !e.shiftKey) {
+    e.preventDefault();
+    if (!isGenerating) send();
+  }
 });
 $('toastClose').addEventListener('click', hideToast);
 $('errToggle').addEventListener('click', () => {
