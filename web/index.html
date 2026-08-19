@@ -257,6 +257,18 @@
     .mini.icon.part { font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; font-size: 0.68rem; font-weight: 700; }
     .mini.icon.part.on { color: var(--accent); background: var(--accent-soft); }
     .mini.icon.danger:hover { color: var(--danger); background: transparent; }
+    .ver-pager {
+      display: inline-flex; align-items: center; gap: 1px;
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      font-size: 0.7rem; color: var(--text-muted);
+    }
+    .ver-pager button {
+      min-width: 18px; height: 20px; padding: 0 4px;
+      border: none; background: transparent; color: var(--text-muted);
+      border-radius: 4px;
+    }
+    .ver-pager button:hover { background: var(--surface2); color: var(--text); }
+    .ver-pager button.on { color: var(--accent); font-weight: 700; background: var(--accent-soft); }
     .turn.no-user .user-text { opacity: 0.35; }
     .turn.no-asst .msg.assistant .bubble { opacity: 0.4; }
     .bubble {
@@ -607,6 +619,7 @@ const FIELD_HELP = {
   rejected_prediction_tokens: 'Предсказанные токены, которые модель отвергла.',
   finish_reason: 'Почему поток остановился.',
   stop: 'Модель сама решила, что ответ закончен.',
+  cancelled: 'Поток остановлен пользователем. Запрос к провайдеру отменён.',
   length: 'Упёрлись в max_tokens. Ответ обрезан.',
   content_filter: 'Сработал фильтр безопасности провайдера.',
   tool_calls: 'Модель вызвала инструмент, а не закончила текст.',
@@ -690,6 +703,12 @@ function loadStore() {
     chats[c.id] = c;
     currentId = c.id;
   }
+  for (const c of Object.values(chats)) {
+    for (const t of c.turns || []) {
+      ensureAttempts(t);
+      syncTurnFromAttempt(t);
+    }
+  }
 }
 
 function saveStore() {
@@ -698,9 +717,14 @@ function saveStore() {
     const slim = JSON.parse(JSON.stringify({ currentId, chats }));
     for (const c of Object.values(slim.chats)) {
       for (const t of c.turns || []) {
-        if (t.meta && Array.isArray(t.meta.raw_events) && t.meta.raw_events.length > 80) {
-          t.meta.raw_events_truncated = t.meta.raw_events.length;
-          t.meta.raw_events = t.meta.raw_events.slice(-40);
+        const metas = [];
+        if (t.meta) metas.push(t.meta);
+        for (const a of t.attempts || []) if (a.meta) metas.push(a.meta);
+        for (const meta of metas) {
+          if (Array.isArray(meta.raw_events) && meta.raw_events.length > 80) {
+            meta.raw_events_truncated = meta.raw_events.length;
+            meta.raw_events = meta.raw_events.slice(-40);
+          }
         }
       }
     }
@@ -942,6 +966,73 @@ function esc(s) {
   return String(s).replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
 }
 
+function newAttempt() {
+  return {
+    id: uid(),
+    at: now(),
+    assistant: { content: '', at: now() },
+    reasoning: '',
+    request: null,
+    meta: null,
+    stopped: false,
+    streaming: false,
+  };
+}
+
+function ensureAttempts(t) {
+  if (!t) return [];
+  if (!Array.isArray(t.attempts)) t.attempts = [];
+  if (!t.attempts.length && (t.assistant || t.meta || t.request || t.reasoning || t.stopped || t.streaming)) {
+    t.attempts.push({
+      id: uid(),
+      at: (t.assistant && t.assistant.at) || t.at || now(),
+      assistant: t.assistant || { content: '', at: now() },
+      reasoning: t.reasoning || '',
+      request: t.request || null,
+      meta: t.meta || null,
+      stopped: !!t.stopped,
+      streaming: !!t.streaming,
+    });
+  }
+  if (t.activeAttempt == null || t.activeAttempt < 0 || t.activeAttempt >= t.attempts.length) {
+    t.activeAttempt = Math.max(0, t.attempts.length - 1);
+  }
+  return t.attempts;
+}
+
+function activeAttempt(t) {
+  const arr = ensureAttempts(t);
+  return arr.length ? arr[t.activeAttempt] : null;
+}
+
+function syncTurnFromAttempt(t) {
+  const a = activeAttempt(t);
+  if (!a) {
+    t.assistant = t.assistant || { content: '', at: t.at || now() };
+    t.reasoning = t.reasoning || '';
+    t.request = t.request || null;
+    t.meta = t.meta || null;
+    t.stopped = false;
+    t.streaming = false;
+    return;
+  }
+  t.assistant = a.assistant;
+  t.reasoning = a.reasoning || '';
+  t.request = a.request;
+  t.meta = a.meta;
+  t.stopped = !!a.stopped;
+  t.streaming = !!a.streaming;
+}
+
+function startAttempt(t) {
+  const a = newAttempt();
+  a.streaming = true;
+  ensureAttempts(t).push(a);
+  t.activeAttempt = t.attempts.length - 1;
+  syncTurnFromAttempt(t);
+  return a;
+}
+
 function userMessagePayload(user, turn) {
   if (!user) return null;
   const sendText = !(turn && turn.sendUser === false);
@@ -967,11 +1058,34 @@ function contextMessages(chat, extraUser) {
     if (!t.included) continue;
     const u = userMessagePayload(t.user, t);
     if (u) msgs.push(u);
-    if (t.sendAssistant !== false && t.assistant && t.assistant.content) {
-      msgs.push({ role: 'assistant', content: t.assistant.content });
+    const att = activeAttempt(t);
+    if (t.sendAssistant !== false && att && att.assistant && att.assistant.content) {
+      msgs.push({ role: 'assistant', content: att.assistant.content });
     }
   }
   if (extraUser) msgs.push({ role: 'user', content: extraUser });
+  return msgs;
+}
+
+function contextBeforeTurn(chat, turn) {
+  const idx = chat.turns.findIndex((x) => x.id === turn.id);
+  const msgs = [];
+  if ((chat.systemPrompt || '').trim()) {
+    msgs.push({ role: 'system', content: chat.systemPrompt.trim() });
+  }
+  if (idx < 0) return msgs;
+  for (let i = 0; i < idx; i++) {
+    const t = chat.turns[i];
+    if (!t.included) continue;
+    const u = userMessagePayload(t.user, t);
+    if (u) msgs.push(u);
+    const att = activeAttempt(t);
+    if (t.sendAssistant !== false && att && att.assistant && att.assistant.content) {
+      msgs.push({ role: 'assistant', content: att.assistant.content });
+    }
+  }
+  const self = userMessagePayload(turn.user, turn);
+  if (self) msgs.push(self);
   return msgs;
 }
 
@@ -1170,6 +1284,20 @@ function renderUserBody(user) {
   return html;
 }
 
+function retrySvg() {
+  return `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><polyline points="23 4 23 10 17 10"/><path d="M20.49 15a9 9 0 11-2.12-9.36L23 10"/></svg>`;
+}
+
+function versionPager(t) {
+  const arr = ensureAttempts(t);
+  if (arr.length < 2) return '';
+  const cur = t.activeAttempt || 0;
+  const nums = arr.map((_, i) =>
+    `<button type="button" class="${i === cur ? 'on' : ''}" data-act="ver" data-ver="${i}" title="Версия ${i + 1}">${i + 1}</button>`
+  ).join('');
+  return `<span class="ver-pager" title="Активная версия ответа уходит в следующие запросы">${nums}</span>`;
+}
+
 function pairActs(t) {
   const hasImg = t.user && t.user.images && t.user.images.length;
   const imgOn = t.sendImages !== false;
@@ -1182,10 +1310,14 @@ function pairActs(t) {
           <button class="mini icon part ${qOn ? 'on' : ''}" data-act="user" title="${qOn ? 'Текст вопроса уйдёт — картинки не трогает (кнопка кадра)' : 'Текст вопроса не уходит, картинки если включены — уйдут'}">Q</button>
           <button class="mini icon part ${aOn ? 'on' : ''}" data-act="asst" title="${aOn ? 'Ответ модели уйдёт — нажмите, чтобы не слать' : 'Ответ модели не уходит'}">A</button>
           ${imgBtn}
+          <button class="mini icon" data-act="retry" title="Переотправить этот вопрос с текущей историей до него">${retrySvg()}</button>
+          ${versionPager(t)}
           <button class="mini icon danger" data-act="del-turn" title="Удалить вопрос и ответ">${trashSvg()}</button>`;
 }
 
 function renderTurn(t) {
+  ensureAttempts(t);
+  syncTurnFromAttempt(t);
   const pair = pairActs(t);
   const user = t.user ? `
     <div class="msg user" data-half="user">
@@ -1381,6 +1513,15 @@ function onTurnClick(e) {
         : 'Картинки не уходят, текст вопроса не тронут';
     }
     updateHints();
+  } else if (act === 'retry') {
+    retryTurn(turn);
+  } else if (act === 'ver') {
+    if (isGenerating && turn.streaming) return;
+    turn.activeAttempt = Number(btn.dataset.ver) || 0;
+    syncTurnFromAttempt(turn);
+    saveStore();
+    renderTurns({ keepScroll: true });
+    updateHints();
   } else if (act === 'del-turn') {
     if (!confirm('Удалить этот вопрос и ответ?')) return;
     chat.turns = chat.turns.filter((t) => t.id !== id);
@@ -1390,7 +1531,16 @@ function onTurnClick(e) {
     const what = half === 'user' ? 'этот вопрос' : 'этот ответ';
     if (!confirm('Удалить ' + what + '?')) return;
     if (half === 'user') turn.user = null;
-    if (half === 'assistant') { turn.assistant = null; turn.meta = null; turn.reasoning = ''; }
+    if (half === 'assistant') {
+      const a = activeAttempt(turn);
+      if (a) {
+        a.assistant = { content: '', at: now() };
+        a.meta = null;
+        a.reasoning = '';
+        a.request = null;
+      }
+      turn.assistant = null; turn.meta = null; turn.reasoning = '';
+    }
     if (!turn.user && !turn.assistant) chat.turns = chat.turns.filter((t) => t.id !== id);
     saveStore(); renderTurns(); updateHints();
   } else if (act === 'copy') {
@@ -1409,10 +1559,12 @@ function onTurnClick(e) {
 function humanLog(turn) {
   const lines = [];
   lines.push('=== Пара вопрос + ответ ===');
+  const vers = ensureAttempts(turn);
   lines.push('В контексте: ' + (turn.included ? 'да' : 'нет')
     + ' · Q ' + (turn.sendUser === false ? 'выкл' : 'вкл')
     + ' · A ' + (turn.sendAssistant === false ? 'выкл' : 'вкл')
-    + ' · img ' + (turn.sendImages === false ? 'выкл' : 'вкл'));
+    + ' · img ' + (turn.sendImages === false ? 'выкл' : 'вкл')
+    + ' · версия ' + ((turn.activeAttempt || 0) + 1) + '/' + Math.max(vers.length, 1));
   if (turn.user) {
     const nimg = (turn.user.images || []).length;
     lines.push('\n— Вопрос —\n' + (turn.user.content || '') + (nimg ? '\n[' + nimg + ' изобр.]' : ''));
@@ -1550,7 +1702,13 @@ function cloneChat() {
   copy.createdAt = now();
   copy.updatedAt = now();
   copy.titleTouched = true;
-  copy.turns = (copy.turns || []).map((t) => ({ ...t, id: uid(), streaming: false }));
+  copy.turns = (copy.turns || []).map((t) => {
+    const nt = { ...t, id: uid(), streaming: false };
+    if (Array.isArray(nt.attempts)) {
+      nt.attempts = nt.attempts.map((a) => ({ ...a, id: uid(), streaming: false }));
+    }
+    return nt;
+  });
   chats[copy.id] = copy;
   currentId = copy.id;
   titleTouched = true;
@@ -1825,63 +1983,15 @@ async function ingestFiles(files) {
   }
 }
 
-async function send() {
-  if (isGenerating) {
-    stopGeneration();
-    return;
-  }
-  const text = inputEl.value.trim();
-  if (!text && !pendingImages.length) return;
-  readParamsFromForm();
-  const chat = current();
-  const maxTok = num(chat.params.max_tokens);
-  if (maxTok != null && maxTok < 32) {
-    if (!confirm('max_tokens=' + maxTok + ' — ответ почти наверняка будет пустым или обрезанным (как finish_reason=length). Отправить всё равно?')) return;
-  }
+async function streamIntoTurn(turn, payload, opts = {}) {
+  const a = activeAttempt(turn) || startAttempt(turn);
+  a.streaming = true;
+  a.request = { ...payload, messages: payload.messages.map(slimOutgoingMessage) };
+  syncTurnFromAttempt(turn);
   abortCtl = new AbortController();
   setGenerating(true);
-  inputEl.value = '';
-  inputEl.style.height = 'auto';
-
-  const images = pendingImages.slice();
-  pendingImages = [];
-  renderPending();
-
-  if (!chat.titleTouched) {
-    chat.title = (text || 'скриншот').slice(0, 48);
-    $('chatTitle').value = chat.title;
-  }
-
-  const turn = {
-    id: uid(),
-    included: true,
-    at: now(),
-    user: { content: text, at: now(), images },
-    assistant: { content: '', at: now() },
-    reasoning: '',
-    streaming: true,
-    request: null,
-    meta: null,
-  };
-  chat.turns.push(turn);
-  let payload;
-  try {
-    payload = buildPayload(contextMessages(chat));
-  } catch (e) {
-    turn.streaming = false;
-    turn.assistant.content = '';
-    turn.meta = { error: e.message };
-    pendingImages = images.concat(pendingImages);
-    renderPending();
-    setGenerating(false);
-    abortCtl = null;
-    saveStore(); renderTurns();
-    noticeError(e.message);
-    return;
-  }
-  turn.request = { ...payload, messages: payload.messages.map(slimOutgoingMessage) };
   saveStore();
-  renderTurns();
+  renderTurns({ keepScroll: !!opts.keepScroll });
   renderChatList();
 
   try {
@@ -1909,16 +2019,17 @@ async function send() {
         let parsed;
         try { parsed = JSON.parse(data); } catch { continue; }
         if (parsed.error) {
-          turn.meta = { ...(turn.meta || {}), error: parsed.error, ...(parsed.meta || {}) };
+          a.meta = { ...(a.meta || {}), error: parsed.error, ...(parsed.meta || {}) };
           throw new Error(parsed.error);
         }
-        if (parsed.type === 'delta' && parsed.content) turn.assistant.content += parsed.content;
-        if (parsed.type === 'reasoning' && parsed.content) turn.reasoning += parsed.content;
+        if (parsed.type === 'delta' && parsed.content) a.assistant.content += parsed.content;
+        if (parsed.type === 'reasoning' && parsed.content) a.reasoning = (a.reasoning || '') + parsed.content;
         if (parsed.type === 'meta' && parsed.meta) {
-          turn.meta = { ...(turn.meta || {}), ...parsed.meta };
-          if (parsed.meta.request) turn.request = parsed.meta.request;
+          a.meta = { ...(a.meta || {}), ...parsed.meta };
+          if (parsed.meta.request) a.request = parsed.meta.request;
         }
-        if (parsed.content && !parsed.type) turn.assistant.content += parsed.content;
+        if (parsed.content && !parsed.type) a.assistant.content += parsed.content;
+        syncTurnFromAttempt(turn);
       }
     };
     while (true) {
@@ -1927,32 +2038,115 @@ async function send() {
       consume(decoder.decode(value, { stream: true }), false);
       patchTurn(turn);
     }
-    if (!turn.assistant.content) turn.assistant.content = turn.meta?.error ? '' : emptyReplyNote(turn);
-    turn.assistant.at = now();
+    syncTurnFromAttempt(turn);
+    if (!a.assistant.content) a.assistant.content = a.meta?.error ? '' : emptyReplyNote(turn);
+    a.assistant.at = now();
   } catch (err) {
     const aborted = err && (err.name === 'AbortError' || (abortCtl && abortCtl.signal.aborted));
     if (aborted) {
-      turn.stopped = true;
-      turn.meta = { ...(turn.meta || {}), finish_reason: 'cancelled', aborted: true };
+      a.stopped = true;
+      a.meta = { ...(a.meta || {}), finish_reason: 'cancelled', aborted: true };
       const mark = '\n\n*(прервано)*';
-      if (!turn.assistant.content) turn.assistant.content = '(прервано)';
-      else if (!turn.assistant.content.includes('прервано')) turn.assistant.content += mark;
+      if (!a.assistant.content) a.assistant.content = '(прервано)';
+      else if (!a.assistant.content.includes('прервано')) a.assistant.content += mark;
     } else {
-      turn.meta = { ...(turn.meta || {}), error: err.message };
-      if (!turn.assistant.content) turn.assistant.content = 'Ошибка: ' + err.message;
-      else turn.assistant.content += '\n\nОшибка: ' + err.message;
+      a.meta = { ...(a.meta || {}), error: err.message };
+      if (!a.assistant.content) a.assistant.content = 'Ошибка: ' + err.message;
+      else a.assistant.content += '\n\nОшибка: ' + err.message;
       noticeError(err.message);
     }
-    turn.assistant.at = now();
+    a.assistant.at = now();
   } finally {
-    turn.streaming = false;
+    a.streaming = false;
+    a.stopped = !!a.stopped;
+    syncTurnFromAttempt(turn);
     abortCtl = null;
     setGenerating(false);
     inputEl.focus();
     saveStore();
-    renderTurns();
+    renderTurns({ keepScroll: !!opts.keepScroll });
     updateHints();
   }
+}
+
+async function send() {
+  if (isGenerating) {
+    stopGeneration();
+    return;
+  }
+  const text = inputEl.value.trim();
+  if (!text && !pendingImages.length) return;
+  readParamsFromForm();
+  const chat = current();
+  const maxTok = num(chat.params.max_tokens);
+  if (maxTok != null && maxTok < 32) {
+    if (!confirm('max_tokens=' + maxTok + ' — ответ почти наверняка будет пустым или обрезанным (как finish_reason=length). Отправить всё равно?')) return;
+  }
+  inputEl.value = '';
+  inputEl.style.height = 'auto';
+
+  const images = pendingImages.slice();
+  pendingImages = [];
+  renderPending();
+
+  if (!chat.titleTouched) {
+    chat.title = (text || 'скриншот').slice(0, 48);
+    $('chatTitle').value = chat.title;
+  }
+
+  const turn = {
+    id: uid(),
+    included: true,
+    at: now(),
+    user: { content: text, at: now(), images },
+    attempts: [],
+    activeAttempt: 0,
+  };
+  startAttempt(turn);
+  chat.turns.push(turn);
+  let payload;
+  try {
+    payload = buildPayload(contextMessages(chat));
+  } catch (e) {
+    const a = activeAttempt(turn);
+    if (a) { a.streaming = false; a.meta = { error: e.message }; a.assistant.content = ''; }
+    syncTurnFromAttempt(turn);
+    pendingImages = images.concat(pendingImages);
+    renderPending();
+    setGenerating(false);
+    abortCtl = null;
+    saveStore(); renderTurns();
+    noticeError(e.message);
+    return;
+  }
+  await streamIntoTurn(turn, payload);
+}
+
+async function retryTurn(turn) {
+  if (isGenerating) {
+    toast('Дождитесь конца генерации или нажмите стоп');
+    return;
+  }
+  if (!turn || !turn.user) return;
+  readParamsFromForm();
+  const chat = current();
+  const maxTok = num(chat.params.max_tokens);
+  if (maxTok != null && maxTok < 32) {
+    if (!confirm('max_tokens=' + maxTok + ' — ответ почти наверняка будет пустым или обрезанным. Отправить всё равно?')) return;
+  }
+  let payload;
+  try {
+    payload = buildPayload(contextBeforeTurn(chat, turn));
+  } catch (e) {
+    noticeError(e.message);
+    return;
+  }
+  if (!payload.messages.some((m) => m.role === 'user')) {
+    noticeError('Нечего отправлять: вопрос и вложения этого хода выключены');
+    return;
+  }
+  startAttempt(turn);
+  await streamIntoTurn(turn, payload, { keepScroll: true });
 }
 
 function patchTurn(turn) {
