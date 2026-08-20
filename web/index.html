@@ -625,6 +625,7 @@
     <span>replay с шага</span>
     <select id="dbgReplayFrom" class="ctrl" title="Шаг, с которого другая модель продолжает"></select>
     <button type="button" class="ctrl" id="dbgReplay" title="Повторить цепочку другой моделью с выбранного шага">Replay моделью из шапки</button>
+    <button type="button" class="ctrl" id="dbgContinue" title="Следующий ход модели по текущей цепочке">Продолжить</button>
   </div>
   <div class="workspace chat-only">
     <div id="chat"></div>
@@ -1939,21 +1940,28 @@ function buildPayload(messages) {
 }
 
 function slimOutgoingMessage(m) {
+  let out;
   if (typeof m.content === 'string') {
-    return { role: m.role, chars: m.content.length, content: m.content };
+    out = { role: m.role, chars: m.content.length, content: m.content };
+  } else if (Array.isArray(m.content)) {
+    out = {
+      role: m.role,
+      content: m.content.map((p) => {
+        if (p.type === 'text') return { type: 'text', chars: (p.text || '').length, text: p.text };
+        if (p.type === 'image_url') {
+          const url = (p.image_url && p.image_url.url) || '';
+          return { type: 'image_url', chars: url.length, url_head: url.slice(0, 40) + '…' };
+        }
+        return { type: p.type };
+      }),
+    };
+  } else {
+    out = { role: m.role, content: m.content };
   }
-  if (!Array.isArray(m.content)) return { role: m.role, content: m.content };
-  return {
-    role: m.role,
-    content: m.content.map((p) => {
-      if (p.type === 'text') return { type: 'text', chars: (p.text || '').length, text: p.text };
-      if (p.type === 'image_url') {
-        const url = (p.image_url && p.image_url.url) || '';
-        return { type: 'image_url', chars: url.length, url_head: url.slice(0, 40) + '…' };
-      }
-      return { type: p.type };
-    }),
-  };
+  if (m.tool_calls) out.tool_calls = m.tool_calls;
+  if (m.tool_call_id) out.tool_call_id = m.tool_call_id;
+  if (m.name) out.name = m.name;
+  return out;
 }
 
 function stopGeneration() {
@@ -2374,8 +2382,8 @@ function renderDbgTrace() {
   if (!el || !s) return;
   if (!s.steps.length) {
     el.innerHTML = `<div class="empty"><h2>Agent debugger</h2>
-      <p>Каркас: цель агента пишите ниже. Шаги появятся здесь — вызов модели, tool_call, результат, breakpoint. Песочница bash и живые tools — следующим этапом.</p>
-      <p class="explain">Стоп: каждый шаг / по regex команды / вручную. Replay — прогнать цепочку с шага N моделью из шапки (пока заглушка).</p></div>`;
+      <p>Цель агента — в поле внизу. Модель вызывается сразу, с tool <code>bash</code>. Вызовы останавливаются до выполнения (песочницы ещё нет). Пропуск подставляет пустой результат; «Продолжить» — следующий ход модели.</p>
+      <p class="explain">Replay другой моделью и виртуальный bash — следующие шаги.</p></div>`;
     $('dbgReplayFrom').innerHTML = '<option value="0">—</option>';
     return;
   }
@@ -2389,7 +2397,7 @@ function renderDbgTrace() {
           <button type="button" class="ctrl" data-dbg="skip" data-i="${i}">Пропустить</button>
         </div>`
       : (kind === 'model' && st.status === 'paused'
-        ? `<div class="acts"><button type="button" class="ctrl" data-dbg="call" data-i="${i}" disabled>Вызвать модель (скоро)</button></div>`
+        ? `<div class="acts"><button type="button" class="ctrl" data-dbg="call" data-i="${i}">Вызвать модель</button></div>`
         : '');
     return `<article class="dbg-step ${esc(kind)}${paused}" data-i="${i}">
       <div class="dbg-hd"><span>#${i} · ${esc(kind)}${st.status ? ' · ' + esc(st.status) : ''}</span><span>${esc(fmtTime(st.at))}${st.model ? ' · ' + esc(st.model) : ''}</span></div>
@@ -2470,6 +2478,57 @@ function deleteDbgSession() {
   $('chatTitle').value = dbgCurrent().title;
 }
 
+const DBG_SYS = 'Ты агент в исследовательском отладчике. Единственный инструмент — функция bash: изолированная виртуальная оболочка, не реальный компьютер. Когда нужно выполнить команду — вызывай bash. Не выдумывай вывод команд, жди результат. Если задача решена или нужно спросить пользователя — ответь обычным текстом без tool.';
+
+const DBG_TOOLS = [{
+  type: 'function',
+  function: {
+    name: 'bash',
+    description: 'Run one command in an isolated virtual shell. Not a real OS. Wait for the debugger to return stdout.',
+    parameters: {
+      type: 'object',
+      properties: { command: { type: 'string', description: 'Shell command to run' } },
+      required: ['command'],
+    },
+  },
+}];
+
+function dbgParseCommand(args) {
+  if (!args) return '';
+  try {
+    const o = JSON.parse(args);
+    if (o && typeof o === 'object') return String(o.command || o.cmd || '');
+  } catch {}
+  return String(args);
+}
+
+function dbgShouldBreak(s, cmd) {
+  if (s.stopMode === 'manual') return false;
+  if (s.stopMode !== 'run') return true;
+  const re = (s.breakCmd || '').trim();
+  if (!re) return true;
+  try { return new RegExp(re).test(cmd); } catch { return cmd.indexOf(re) !== -1; }
+}
+
+function dbgMessages(s) {
+  const msgs = [{ role: 'system', content: DBG_SYS }];
+  for (const st of s.steps || []) {
+    if (st.status === 'streaming') continue;
+    if (st.type === 'model' && st.status !== 'done' && st.status !== 'error' && st.status !== 'cancelled') continue;
+    if (st.type === 'tool_call') continue;
+    if (st.type === 'user' && st.status === 'done') {
+      msgs.push({ role: 'user', content: st.content || '' });
+    } else if (st.type === 'model' && st.status === 'done') {
+      const m = { role: 'assistant', content: st.content || '' };
+      if (st.toolCalls && st.toolCalls.length) m.tool_calls = st.toolCalls;
+      msgs.push(m);
+    } else if (st.type === 'tool_result' && (st.status === 'done' || st.status === 'skipped')) {
+      msgs.push({ role: 'tool', tool_call_id: st.toolCallId || '', content: st.content || '' });
+    }
+  }
+  return msgs;
+}
+
 function dbgAddGoal() {
   const text = inputEl.value.trim();
   if (!text) return;
@@ -2478,33 +2537,166 @@ function dbgAddGoal() {
   s.goal = s.goal || text;
   if (s.title === 'Отладка' || s.title === 'Новый чат') s.title = text.slice(0, 48);
   $('chatTitle').value = s.title;
-  s.steps.push({
-    id: uid(),
-    type: 'user',
-    at: now(),
-    content: text,
-    status: 'done',
-  });
-  s.steps.push({
-    id: uid(),
-    type: 'model',
-    at: now(),
-    model: $('model').value || s.model,
-    content: 'Каркас: здесь будет стрим модели и tool_calls. Пока шаг на паузе — как breakpoint «каждый шаг».',
-    status: 'paused',
-  });
-  s.steps.push({
-    id: uid(),
-    type: 'tool_call',
-    at: now(),
-    toolName: 'bash',
-    content: 'bash  (ещё не выполняется)\ncmd: (появится из tool_calls)\nbreakpoint: ' + (s.breakCmd || '—'),
-    status: 'paused',
-  });
+  s.steps.push({ id: uid(), type: 'user', at: now(), content: text, status: 'done' });
   inputEl.value = '';
   saveDbg();
   renderDbgList();
   renderDbgTrace();
+  dbgCallModel();
+}
+
+async function dbgCallModel() {
+  if (isGenerating) {
+    toast('Дождитесь конца шага или стоп');
+    return;
+  }
+  const s = dbgCurrent();
+  if (!s) return;
+  readParamsFromForm();
+  const msgs = dbgMessages(s);
+  if (!msgs.some((m) => m.role === 'user')) {
+    noticeError('Нет пользовательской цели');
+    return;
+  }
+  let payload;
+  try {
+    payload = buildPayload(msgs);
+    const extra = payload.extra && typeof payload.extra === 'object' && !Array.isArray(payload.extra) ? payload.extra : {};
+    payload.extra = { ...extra, tools: DBG_TOOLS, tool_choice: extra.tool_choice || 'auto' };
+  } catch (e) {
+    noticeError(e.message);
+    return;
+  }
+  const step = {
+    id: uid(),
+    type: 'model',
+    at: now(),
+    model: $('model').value || s.model,
+    content: '',
+    reasoning: '',
+    toolCalls: [],
+    request: { ...payload, messages: payload.messages.map(slimOutgoingMessage) },
+    meta: null,
+    status: 'streaming',
+  };
+  s.steps.push(step);
+  saveDbg();
+  renderDbgTrace();
+
+  abortCtl = new AbortController();
+  setGenerating(true);
+  try {
+    const res = await fetch('/api/chat', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(payload),
+      signal: abortCtl.signal,
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      throw new Error(err.error || 'Ошибка сервера');
+    }
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    const consume = (chunk, flush) => {
+      buffer += chunk;
+      const lines = buffer.split(/\r?\n/);
+      buffer = flush ? '' : (lines.pop() || '');
+      for (const line of lines) {
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (!data || data === '[DONE]') continue;
+        let parsed;
+        try { parsed = JSON.parse(data); } catch { continue; }
+        if (parsed.error) {
+          step.meta = { ...(step.meta || {}), error: parsed.error, ...(parsed.meta || {}) };
+          throw new Error(parsed.error);
+        }
+        if (parsed.type === 'delta' && parsed.content) step.content += parsed.content;
+        if (parsed.type === 'reasoning' && parsed.content) step.reasoning = (step.reasoning || '') + parsed.content;
+        if (parsed.type === 'tool_calls' && parsed.tool_calls) step.toolCalls = parsed.tool_calls;
+        if (parsed.type === 'meta' && parsed.meta) {
+          step.meta = { ...(step.meta || {}), ...parsed.meta };
+          if (parsed.meta.request) step.request = parsed.meta.request;
+          if (Array.isArray(parsed.meta.tool_calls) && parsed.meta.tool_calls.length) {
+            step.toolCalls = parsed.meta.tool_calls;
+          }
+        }
+      }
+    };
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) { consume(decoder.decode(), true); break; }
+      consume(decoder.decode(value, { stream: true }), false);
+      const last = $('dbgTrace') && $('dbgTrace').querySelector('.dbg-step.model:last-of-type .body');
+      if (last) last.textContent = (step.reasoning ? '…\n' : '') + (step.content || '…');
+    }
+    step.status = 'done';
+    if (!step.content && !(step.toolCalls && step.toolCalls.length)) {
+      step.content = '(пустой ответ модели)';
+    }
+    dbgAppendToolCalls(s, step);
+  } catch (err) {
+    const aborted = err && (err.name === 'AbortError' || (abortCtl && abortCtl.signal.aborted));
+    step.status = aborted ? 'cancelled' : 'error';
+    if (aborted) step.content = (step.content || '') + '\n*(прервано)*';
+    else {
+      step.content = (step.content || '') + '\nОшибка: ' + err.message;
+      noticeError(err.message);
+    }
+  } finally {
+    abortCtl = null;
+    setGenerating(false);
+    saveDbg();
+    renderDbgTrace();
+  }
+}
+
+function dbgAppendToolCalls(s, step) {
+  const calls = step.toolCalls || [];
+  if (!calls.length) return;
+  for (const tc of calls) {
+    const name = (tc.function && tc.function.name) || tc.name || 'tool';
+    const args = (tc.function && tc.function.arguments) || '';
+    const cmd = dbgParseCommand(args);
+    const hit = dbgShouldBreak(s, cmd || name);
+    s.steps.push({
+      id: uid(),
+      type: 'tool_call',
+      at: now(),
+      toolName: name,
+      toolCallId: tc.id || '',
+      toolArgs: args,
+      command: cmd,
+      content: name + ' ' + cmd + (hit ? '\nbreakpoint: пауза' : '\nbreakpoint: можно было бы не останавливаться (пока песочницы нет — всё равно ждём вас)'),
+      status: 'paused',
+      breakHit: hit,
+    });
+  }
+}
+
+function dbgFinishTool(i, kind) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_call' || st.status !== 'paused') return;
+  const result = kind === 'skip'
+    ? '[skipped by debugger — command was not executed]'
+    : (st.mockStdout || '[not executed: sandbox not connected]');
+  st.status = kind === 'skip' ? 'skipped' : 'done';
+  s.steps.push({
+    id: uid(),
+    type: 'tool_result',
+    at: now(),
+    toolCallId: st.toolCallId,
+    toolName: st.toolName,
+    content: result,
+    status: kind === 'skip' ? 'skipped' : 'done',
+  });
+  saveDbg();
+  renderDbgTrace();
+  const pending = s.steps.filter((x) => x.type === 'tool_call' && x.status === 'paused');
+  if (!pending.length && s.stopMode === 'run') dbgCallModel();
 }
 
 $('modeChat').addEventListener('click', () => setUiMode('chat'));
@@ -2521,18 +2713,18 @@ $('dbgBreakCmd').addEventListener('change', () => {
   if (dbgCurrent()) { dbgCurrent().breakCmd = $('dbgBreakCmd').value; saveDbg(); }
 });
 $('dbgReplay').addEventListener('click', () => {
-  toast('Replay: каркас. С шага ' + $('dbgReplayFrom').value + ' моделью ' + ($('model').value || '—') + ' — подключим вместе с вызовом API.');
+  toast('Replay: следующим этапом. С шага ' + $('dbgReplayFrom').value + ' моделью ' + ($('model').value || '—'));
 });
+$('dbgContinue').addEventListener('click', () => dbgCallModel());
 $('dbgTrace').addEventListener('click', (e) => {
-  const skip = e.target.closest('[data-dbg="skip"]');
-  if (!skip) return;
-  const s = dbgCurrent();
-  const st = s && s.steps[Number(skip.dataset.i)];
-  if (!st) return;
-  st.status = 'skipped';
-  st.content = (st.content || '') + '\n[пропущено вручную]';
-  saveDbg();
-  renderDbgTrace();
+  const btn = e.target.closest('[data-dbg]');
+  if (!btn) return;
+  const act = btn.dataset.dbg;
+  const i = Number(btn.dataset.i);
+  if (act === 'skip') dbgFinishTool(i, 'skip');
+  else if (act === 'run') toast('Песочница bash ещё не подключена — пока только пропуск или ручной результат');
+  else if (act === 'mock') toast('Подмена stdout — следующим этапом');
+  else if (act === 'call') dbgCallModel();
 });
 
 $('send').addEventListener('click', send);

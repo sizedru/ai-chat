@@ -121,8 +121,11 @@ func handleHealth(w http.ResponseWriter, r *http.Request) {
 }
 
 type ChatMessage struct {
-	Role    string          `json:"role"`
-	Content json.RawMessage `json:"content"`
+	Role       string          `json:"role"`
+	Content    json.RawMessage `json:"content"`
+	ToolCalls  json.RawMessage `json:"tool_calls,omitempty"`
+	ToolCallID string          `json:"tool_call_id,omitempty"`
+	Name       string          `json:"name,omitempty"`
 }
 
 type ChatRequest struct {
@@ -420,6 +423,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 		gotFirst       bool
 		providerFields = map[string]any{}
 		choiceFields   = map[string]any{}
+		toolAcc        = map[int]*toolCallAcc{}
 	)
 
 	for scanner.Scan() {
@@ -478,6 +482,9 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 				for _, piece := range reasoningPieces(delta) {
 					writeEvent(map[string]any{"type": "reasoning", "content": piece})
 				}
+				if accToolCallDeltas(toolAcc, delta) {
+					writeEvent(map[string]any{"type": "tool_calls", "tool_calls": toolCallsSnapshot(toolAcc)})
+				}
 			}
 		}
 		if errMsg := extractError(ev); errMsg != "" {
@@ -491,6 +498,13 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 		notes = append(notes, "Поток остановлен: клиент закрыл соединение, запрос к провайдеру отменён.")
 		if finishReason == nil {
 			finishReason = "cancelled"
+		}
+	}
+
+	if tcs := toolCallsSnapshot(toolAcc); len(tcs) > 0 {
+		choiceFields["tool_calls"] = tcs
+		if finishReason == nil {
+			finishReason = "tool_calls"
 		}
 	}
 
@@ -511,6 +525,7 @@ func streamChat(w http.ResponseWriter, ctx context.Context, body map[string]any,
 			"event_count":    len(rawEvents),
 			"provider":       providerFields,
 			"choice":         choiceFields,
+			"tool_calls":     toolCallsSnapshot(toolAcc),
 			"aborted":        ctx.Err() != nil,
 		},
 	})
@@ -1031,6 +1046,71 @@ func collectReasoningDetails(v any, out *[]string) {
 			}
 		}
 	}
+}
+
+type toolCallAcc struct {
+	Index int
+	ID    string
+	Name  string
+	Args  string
+}
+
+func accToolCallDeltas(acc map[int]*toolCallAcc, delta map[string]any) bool {
+	raw, ok := delta["tool_calls"].([]any)
+	if !ok || len(raw) == 0 {
+		return false
+	}
+	for _, item := range raw {
+		m, _ := item.(map[string]any)
+		if m == nil {
+			continue
+		}
+		idx := 0
+		if n, ok := asInt(m["index"]); ok {
+			idx = n
+		}
+		a := acc[idx]
+		if a == nil {
+			a = &toolCallAcc{Index: idx}
+			acc[idx] = a
+		}
+		if id, ok := m["id"].(string); ok && id != "" {
+			a.ID = id
+		}
+		if fn, ok := m["function"].(map[string]any); ok {
+			if n, ok := fn["name"].(string); ok && n != "" {
+				a.Name = n
+			}
+			if arg, ok := fn["arguments"].(string); ok {
+				a.Args += arg
+			}
+		}
+	}
+	return true
+}
+
+func toolCallsSnapshot(acc map[int]*toolCallAcc) []map[string]any {
+	if len(acc) == 0 {
+		return nil
+	}
+	idxs := make([]int, 0, len(acc))
+	for i := range acc {
+		idxs = append(idxs, i)
+	}
+	sort.Ints(idxs)
+	out := make([]map[string]any, 0, len(idxs))
+	for _, i := range idxs {
+		a := acc[i]
+		out = append(out, map[string]any{
+			"id":   a.ID,
+			"type": "function",
+			"function": map[string]any{
+				"name":      a.Name,
+				"arguments": a.Args,
+			},
+		})
+	}
+	return out
 }
 
 func extraProviderFields(resp map[string]any) map[string]any {
