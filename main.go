@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"sort"
 	"strings"
 	"time"
@@ -72,11 +73,13 @@ func main() {
 	mux.HandleFunc("/api/chat", handleChat)
 	mux.HandleFunc("/api/models", handleModels)
 	mux.HandleFunc("/api/health", handleHealth)
+	mux.HandleFunc("/api/dbg", handleDbg)
 
 	addr := ":" + port
 	log.Printf("🚀 LLM Lab на http://localhost%s", addr)
 	log.Printf("   Модель: %s", model)
 	log.Printf("   Base URL: %s", baseURL)
+	log.Printf("   Отладчик на диске: %s", dbgStoreFile())
 	if socksDisplay != "" {
 		log.Printf("   SOCKS5: %s", socksDisplay)
 	} else {
@@ -105,6 +108,80 @@ func handleIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Write([]byte(indexHTML))
+}
+
+func dbgStoreFile() string {
+	return filepath.Join("data", "debugger.json")
+}
+
+func handleDbg(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		handleDbgGet(w, r)
+	case http.MethodPut, http.MethodPost:
+		handleDbgPut(w, r)
+	default:
+		http.Error(w, "Method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func handleDbgGet(w http.ResponseWriter, r *http.Request) {
+	path := dbgStoreFile()
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			writeJSON(w, http.StatusOK, map[string]any{"currentId": "", "sessions": map[string]any{}})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if !json.Valid(raw) {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "debugger store is not valid JSON"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Write(raw)
+}
+
+func handleDbgPut(w http.ResponseWriter, r *http.Request) {
+	raw, err := io.ReadAll(io.LimitReader(r.Body, 64<<20))
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "read body: " + err.Error()})
+		return
+	}
+	if len(raw) == 0 || !json.Valid(raw) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	var probe map[string]any
+	if err := json.Unmarshal(raw, &probe); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json object"})
+		return
+	}
+	if _, ok := probe["sessions"]; !ok {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "sessions required"})
+		return
+	}
+	if err := os.MkdirAll("data", 0o755); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	dest := dbgStoreFile()
+	tmp := dest + ".tmp"
+	if err := os.WriteFile(tmp, raw, 0o644); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	if err := os.Rename(tmp, dest); err != nil {
+		_ = os.Remove(dest)
+		if err2 := os.Rename(tmp, dest); err2 != nil {
+			_ = os.Remove(tmp)
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err2.Error()})
+			return
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "bytes": len(raw)})
 }
 
 func handleHealth(w http.ResponseWriter, r *http.Request) {
@@ -794,12 +871,22 @@ func sanitizeRequest(body map[string]any) map[string]any {
 		slim := make([]map[string]any, 0, len(msgs))
 		for _, m := range msgs {
 			chars, preview, content := summarizeContent(m.Content)
-			slim = append(slim, map[string]any{
+			item := map[string]any{
 				"role":    m.Role,
 				"chars":   chars,
 				"preview": preview,
 				"content": content,
-			})
+			}
+			if len(m.ToolCalls) > 0 && string(m.ToolCalls) != "null" {
+				item["tool_calls"] = json.RawMessage(m.ToolCalls)
+			}
+			if m.ToolCallID != "" {
+				item["tool_call_id"] = m.ToolCallID
+			}
+			if m.Name != "" {
+				item["name"] = m.Name
+			}
+			slim = append(slim, item)
 		}
 		out["messages"] = slim
 	}

@@ -7,3 +7,6 @@ run.bat
 *.exe
 *.exe~
 /ai-chat
+
+# Local debugger sessions (full SSE logs)
+/data/

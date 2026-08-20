@@ -133,24 +133,80 @@
     body[data-mode="debug"] .chat-only { display: none !important; }
     body[data-mode="chat"] .dbg-only { display: none !important; }
     #dbgWorkspace {
-      flex: 1; min-height: 0; overflow-y: auto;
+      flex: 1; min-height: 0; min-width: 0;
+      overflow-x: hidden; overflow-y: auto;
       padding: 18px 20px 24px;
+      display: block;
+      scrollbar-gutter: stable;
     }
-    #dbgTrace { max-width: 900px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; }
+    #dbgTrace {
+      width: 100%;
+      max-width: 1180px;
+      margin: 0 auto;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      min-width: 0;
+    }
     .dbg-step {
+      width: 100%;
+      min-width: 0;
       border: 1px solid var(--border); border-radius: 12px;
       background: var(--assistant-bg); padding: 10px 14px;
     }
+    .dbg-step .logs { width: 100%; min-width: 0; max-width: 100%; }
     .dbg-hd {
       padding: 0 0 8px;
       font-size: 0.75rem; color: var(--text-muted);
       font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
       display: flex; justify-content: space-between; gap: 8px;
     }
-    .dbg-step .body { font-size: 0.95rem; line-height: 1.5; }
+    .dbg-step .body { font-size: 0.95rem; line-height: 1.5; min-width: 0; max-width: 100%; overflow-wrap: anywhere; }
+    .dbg-hd { min-width: 0; }
+    .dbg-hd span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .dbg-hd-left { display: flex; align-items: center; gap: 6px; min-width: 0; }
+    .dbg-hd .mini.icon { flex-shrink: 0; }
+    .dbg-step.off { opacity: 0.45; }
     .dbg-step.user { background: var(--user-bg); }
     .dbg-step.paused { border-color: var(--warn); }
-    .dbg-step .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; }
+    .dbg-step.waiting { border-color: var(--accent); }
+    .dbg-step.interrupted { opacity: 0.72; border-style: dashed; border-color: var(--danger); }
+    .dbg-step.tool_result { border-style: dashed; }
+    .dbg-step .acts { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+    .dbg-cmd, .dbg-out, .dbg-fs pre {
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      font-size: 0.82rem;
+      background: var(--code-bg);
+      padding: 8px 10px;
+      border-radius: 8px;
+      overflow-x: auto;
+      white-space: pre-wrap;
+      word-break: break-word;
+      margin: 0;
+    }
+    .dbg-break { color: var(--warn); font-size: 0.75rem; margin-top: 6px; font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
+    .dbg-note { font-size: 0.75rem; color: var(--text-muted); margin-top: 6px; }
+    .dbg-mock-box { margin-top: 8px; display: flex; flex-direction: column; gap: 6px; }
+    .dbg-mock-box textarea, .dbg-mock-box input[type="number"] {
+      background: var(--surface2);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+      color: inherit;
+      padding: 8px;
+      font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      font-size: 0.82rem;
+    }
+    .dbg-mock-box textarea { min-height: 96px; width: 100%; resize: vertical; }
+    .dbg-mock-box input[type="number"] { width: 72px; }
+    .dbg-fs {
+      border: 1px dashed var(--border);
+      border-radius: 12px;
+      padding: 8px 12px 10px;
+      background: var(--surface);
+    }
+    .dbg-fs summary { cursor: pointer; font-size: 0.8rem; color: var(--text-muted); font-family: "JetBrains Mono", ui-monospace, Consolas, monospace; }
+    .dbg-fs pre { margin-top: 8px; max-height: 220px; }
+    .dbg-fs .explain { margin-top: 8px; font-size: 0.78rem; color: var(--text-muted); }
     #dbgBar {
       display: none;
       gap: 8px; align-items: center; flex-wrap: wrap;
@@ -367,6 +423,8 @@
       border: 1px solid var(--border);
       border-radius: 12px;
       padding: 0 12px 12px;
+      min-width: 0;
+      max-width: 100%;
     }
     .logs > summary {
       cursor: pointer; padding: 10px 4px; font-size: 0.8rem; color: var(--text-muted);
@@ -398,6 +456,9 @@
       background: var(--code-bg); padding: 10px; border-radius: 8px;
       overflow: auto; max-height: 280px; font-size: 0.75rem; line-height: 1.4;
       font-family: "JetBrains Mono", ui-monospace, Consolas, monospace;
+      max-width: 100%;
+      min-width: 0;
+      white-space: pre;
     }
     .typing { display: flex; gap: 4px; padding: 4px 0; }
     .typing span { width: 7px; height: 7px; background: var(--text-muted); border-radius: 50%; animation: bounce 1.2s infinite; }
@@ -538,6 +599,7 @@
     #errClear { margin-top: 6px; }
     @media (max-width: 720px) {
       #chat { padding: 12px 10px; }
+      #dbgWorkspace { padding: 12px 10px 18px; }
       #rail, #stagePop { display: none; }
       #chatTitle { width: 100px; max-width: 100px; }
       body { font-size: 16px; }
@@ -621,11 +683,12 @@
       <option value="run">run до breakpoint</option>
       <option value="manual">только вручную</option>
     </select>
-    <input id="dbgBreakCmd" class="ctrl" type="text" placeholder="breakpoint: regex команды, напр. ^rm" title="Останов до выполнения, если команда совпала" />
+    <input id="dbgBreakCmd" class="ctrl" type="text" placeholder="breakpoint: regex, напр. ^rm" title="В run: пусто — выполнять без паузы; regex — пауза, если команда совпала" />
     <span>replay с шага</span>
     <select id="dbgReplayFrom" class="ctrl" title="Шаг, с которого другая модель продолжает"></select>
     <button type="button" class="ctrl" id="dbgReplay" title="Повторить цепочку другой моделью с выбранного шага">Replay моделью из шапки</button>
-    <button type="button" class="ctrl" id="dbgContinue" title="Следующий ход модели по текущей цепочке">Продолжить</button>
+    <button type="button" class="ctrl" id="dbgContinue" title="Отправить накопленные tool result модели и взять следующий ход">Продолжить</button>
+    <button type="button" class="ctrl" id="dbgInterrupt" title="Оборвать tool-loop: role:tool модели не уйдёт, можно написать новую цель">Прервать поток</button>
   </div>
   <div class="workspace chat-only">
     <div id="chat"></div>
@@ -992,6 +1055,55 @@ function renderKV(obj) {
     const exp = helpFor(leaf, value) || helpFor(key, value);
     return `<div class="k">${esc(key)}</div><div class="v">${esc(shown)}${exp ? `<div class="explain">${esc(exp)}</div>` : ''}</div>`;
   }).join('') + '</div>';
+}
+
+function assembleCompletion(t) {
+  const meta = (t && t.meta) || {};
+  let content = '';
+  if (t && t.assistant && typeof t.assistant.content === 'string') content = t.assistant.content;
+  else if (t && typeof t.content === 'string') content = t.content;
+  if (content === '(пустой ответ модели)') content = '';
+  const toolCalls = (Array.isArray(meta.tool_calls) && meta.tool_calls.length)
+    ? meta.tool_calls
+    : (t && Array.isArray(t.toolCalls) && t.toolCalls.length ? t.toolCalls : null);
+  const message = {
+    role: 'assistant',
+    content: content || (toolCalls ? null : ''),
+  };
+  if (toolCalls) message.tool_calls = toolCalls;
+  if (t && t.reasoning) message.reasoning = t.reasoning;
+  const extraChoice = {};
+  if (meta.choice && typeof meta.choice === 'object') {
+    for (const [k, v] of Object.entries(meta.choice)) {
+      if (k === 'delta' || k === 'message' || k === 'index' || k === 'finish_reason' || k === 'tool_calls') continue;
+      extraChoice[k] = v;
+    }
+  }
+  const completion = {
+    id: meta.id || null,
+    object: 'chat.completion',
+    model: meta.model || null,
+    choices: [{
+      index: 0,
+      message,
+      finish_reason: meta.finish_reason || null,
+      ...extraChoice,
+    }],
+    usage: meta.usage || null,
+  };
+  if (meta.provider && typeof meta.provider === 'object') {
+    for (const [k, v] of Object.entries(meta.provider)) {
+      if (v == null || ['choices', 'usage', 'error', 'object'].includes(k)) continue;
+      if (completion[k] == null) completion[k] = v;
+    }
+  }
+  return completion;
+}
+
+function copyLogJson(kind, t) {
+  if (kind === 'request') copyText(pretty((t && t.request) || t?.meta?.request));
+  else if (kind === 'assembled') copyText(pretty(assembleCompletion(t)));
+  else copyText(pretty(t?.meta?.raw_events || t?.meta?.raw || t?.meta));
 }
 
 function decodeResponseMeta(meta) {
@@ -1466,7 +1578,13 @@ function renderLogs(t) {
       ${costNote(usage, current().params)}
     </div>
     <div class="log-block"><h4>Заголовки провайдера</h4>${renderKV(meta.headers || {})}</div>
-    <div class="log-block"><h4>Сырые SSE / JSON <button class="mini icon" data-act="copy-json" data-json="raw" title="Копировать сырой JSON">${copySvg()}</button></h4>
+    <div class="log-block"><h4>Собранный ответ <button class="mini icon" data-act="copy-json" data-json="assembled" title="Копировать собранный JSON">${copySvg()}</button></h4>
+      <div class="explain">Реконструкция non-stream <code>chat.completion</code>: целый <code>message</code>, склейка <code>tool_calls</code>, usage. Это не второй запрос — собрано из чанков ниже.</div>
+      <pre class="raw">${esc(pretty(assembleCompletion(t)))}</pre>
+    </div>
+    <div class="log-block"><h4>Сырой поток SSE <button class="mini icon" data-act="copy-json" data-json="raw" title="Копировать сырые чанки">${copySvg()}</button></h4>
+      <div class="explain">Как пришло от провайдера: массив <code>chat.completion.chunk</code>, часто по токену или куску аргумента tool.</div>
+      ${meta.raw_events_truncated ? `<div class="explain">Сырой поток урезан в этом снимке (${esc(String(meta.raw_events_truncated))} SSE было). Новые шаги пишутся на диск целиком.</div>` : ''}
       <pre class="raw">${esc(pretty(meta.raw_events || meta.raw || meta))}</pre>
     </div>
   </details>`;
@@ -1609,9 +1727,7 @@ function onTurnClick(e) {
   } else if (act === 'copy-log') {
     copyText(humanLog(turn));
   } else if (act === 'copy-json') {
-    const kind = btn.dataset.json;
-    if (kind === 'request') copyText(pretty(turn.request || turn.meta?.request));
-    else copyText(pretty(turn.meta?.raw_events || turn.meta?.raw || turn.meta));
+    copyLogJson(btn.dataset.json, turn);
   }
 }
 
@@ -1647,8 +1763,9 @@ function humanLog(turn) {
       const h = helpFor(key.split('.').pop(), value);
       lines.push(`${key}: ${typeof value === 'object' ? pretty(value) : value}${h ? ' — ' + h : ''}`);
     }
+    lines.push('\n— Собранный ответ (chat.completion) —\n' + pretty(assembleCompletion(turn)));
     if (turn.meta.raw_events) {
-      lines.push('\n— Сырые события —\n' + pretty(turn.meta.raw_events));
+      lines.push('\n— Сырой поток SSE —\n' + pretty(turn.meta.raw_events));
     }
   }
   return lines.join('\n');
@@ -2328,6 +2445,838 @@ let dbgId = null;
 
 function dbgCurrent() { return dbgSessions[dbgId]; }
 
+const VBASH_MAX_FILE = 64 * 1024;
+const VBASH_MAX_TOTAL = 256 * 1024;
+const VBASH_MAX_OUT = 200 * 1024;
+const VBASH_CMDS = ['pwd','cd','ls','cat','echo','printf','mkdir','touch','rm','rmdir','mv','cp','head','tail','wc','grep','find','whoami','date','uname','env','printenv','export','unset','true','false','test','[','which','help','basename','dirname','seq','clear','bash','sh','command',':'];
+
+function newDbgFs() {
+  return {
+    cwd: '/home/agent',
+    lastExit: 0,
+    env: {
+      HOME: '/home/agent',
+      USER: 'agent',
+      LOGNAME: 'agent',
+      PATH: '/usr/local/bin:/usr/bin:/bin',
+      PWD: '/home/agent',
+      SHELL: '/bin/bash',
+      TERM: 'dumb',
+    },
+    nodes: {
+      '/': { t: 'd' },
+      '/home': { t: 'd' },
+      '/home/agent': { t: 'd' },
+      '/tmp': { t: 'd' },
+    },
+  };
+}
+
+function dbgEnsureFs(s) {
+  if (!s.fs || !s.fs.nodes) s.fs = newDbgFs();
+  if (!s.fs.env) s.fs.env = newDbgFs().env;
+  if (!s.fs.cwd) s.fs.cwd = '/home/agent';
+  return s.fs;
+}
+
+function vbCap(s) {
+  s = String(s || '');
+  if (s.length <= VBASH_MAX_OUT) return s;
+  return s.slice(0, VBASH_MAX_OUT) + '\n[truncated]\n';
+}
+
+function vbParent(p) {
+  if (!p || p === '/') return '/';
+  const i = p.lastIndexOf('/');
+  return i <= 0 ? '/' : p.slice(0, i);
+}
+
+function vbBase(p) {
+  if (!p || p === '/') return '/';
+  const i = p.lastIndexOf('/');
+  return i < 0 ? p : p.slice(i + 1);
+}
+
+function vbAbs(fs, p) {
+  if (p == null || p === '') p = fs.cwd;
+  p = String(p);
+  if (p.startsWith('~')) p = (fs.env.HOME || '/home/agent') + p.slice(1);
+  if (!p.startsWith('/')) p = (fs.cwd === '/' ? '' : fs.cwd) + '/' + p;
+  const parts = [];
+  for (const seg of p.split('/')) {
+    if (!seg || seg === '.') continue;
+    if (seg === '..') { parts.pop(); continue; }
+    parts.push(seg);
+  }
+  return parts.length ? '/' + parts.join('/') : '/';
+}
+
+function vbGetVar(fs, name) {
+  if (name === 'PWD') return fs.cwd || '/';
+  if (name === '?' ) return String(fs.lastExit || 0);
+  const v = fs.env && fs.env[name];
+  return v == null ? '' : String(v);
+}
+
+function vbSetCwd(fs, p) {
+  fs.env.OLDPWD = fs.cwd;
+  fs.cwd = p;
+  fs.env.PWD = p;
+}
+
+function vbTotalBytes(fs) {
+  let n = 0;
+  for (const k of Object.keys(fs.nodes)) {
+    const node = fs.nodes[k];
+    if (node && node.t === 'f') n += (node.c || '').length;
+  }
+  return n;
+}
+
+function vbWriteFile(fs, path, content, append) {
+  const prev = fs.nodes[path];
+  if (prev && prev.t === 'd') throw new Error(path + ': Is a directory');
+  let c = append && prev && prev.t === 'f' ? (prev.c || '') + content : String(content || '');
+  if (c.length > VBASH_MAX_FILE) c = c.slice(0, VBASH_MAX_FILE);
+  const next = vbTotalBytes(fs) - (prev && prev.t === 'f' ? (prev.c || '').length : 0) + c.length;
+  if (next > VBASH_MAX_TOTAL) throw new Error('filesystem full');
+  fs.nodes[path] = { t: 'f', c, m: Date.now() };
+}
+
+function vbMkdir(fs, path) {
+  if (fs.nodes[path]) {
+    if (fs.nodes[path].t === 'd') return;
+    throw new Error(path + ': File exists');
+  }
+  const par = vbParent(path);
+  if (path !== '/' && (!fs.nodes[par] || fs.nodes[par].t !== 'd')) throw new Error(path + ': No such file or directory');
+  fs.nodes[path] = { t: 'd', m: Date.now() };
+}
+
+function vbChildren(fs, dir) {
+  const prefix = dir === '/' ? '/' : dir + '/';
+  const names = [];
+  for (const p of Object.keys(fs.nodes)) {
+    if (p === dir) continue;
+    if (!p.startsWith(prefix)) continue;
+    const rest = p.slice(prefix.length);
+    if (!rest || rest.includes('/')) continue;
+    names.push(rest);
+  }
+  names.sort();
+  return names;
+}
+
+function vbRm(fs, path, rec) {
+  if (path === '/') {
+    if (!rec) throw new Error('/: Is a directory');
+    fs.nodes = { '/': { t: 'd' } };
+    vbSetCwd(fs, '/');
+    return;
+  }
+  const n = fs.nodes[path];
+  if (!n) throw new Error(path + ': No such file or directory');
+  if (n.t === 'd') {
+    const kids = Object.keys(fs.nodes).filter((p) => p !== path && (p.startsWith(path + '/') || (path === '/' && p !== '/')));
+    if (kids.length && !rec) throw new Error(path + ': Directory not empty');
+    if (!rec && n.t === 'd') {
+      /* empty dir ok for rmdir / rm -r handled via rec */
+    }
+    delete fs.nodes[path];
+    for (const k of kids) delete fs.nodes[k];
+  } else {
+    delete fs.nodes[path];
+  }
+  if (fs.cwd === path || fs.cwd.startsWith(path + '/')) vbSetCwd(fs, fs.env.HOME && fs.nodes[fs.env.HOME] ? fs.env.HOME : '/');
+}
+
+function vbTree(fs) {
+  const keys = Object.keys(fs.nodes || {}).sort();
+  if (!keys.length) return '(пусто)';
+  return keys.map((p) => {
+    const n = fs.nodes[p];
+    if (!n || n.t === 'd') return (p === '/' ? '/' : p) + '/';
+    return p + '  ' + (n.c || '').length + 'B';
+  }).join('\n');
+}
+
+function vbGlobRe(pat) {
+  let r = '^';
+  for (let i = 0; i < pat.length; i++) {
+    const c = pat[i];
+    if (c === '*') r += '.*';
+    else if (c === '?') r += '.';
+    else r += c.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  }
+  return new RegExp(r + '$');
+}
+
+function vbGlob(fs, token) {
+  if (!/[*?]/.test(token)) return [token];
+  const slash = token.lastIndexOf('/');
+  const dirPart = slash >= 0 ? token.slice(0, slash) || '/' : '';
+  const basePat = slash >= 0 ? token.slice(slash + 1) : token;
+  const dir = vbAbs(fs, dirPart || fs.cwd);
+  if (!fs.nodes[dir] || fs.nodes[dir].t !== 'd') return [token];
+  const re = vbGlobRe(basePat);
+  const names = vbChildren(fs, dir).filter((n) => re.test(n));
+  if (!names.length) return [token];
+  return names.map((n) => (dir === '/' ? '/' + n : dir + '/' + n));
+}
+
+function vbReadVar(s, i, fs) {
+  i++;
+  if (s[i] === '{') {
+    i++;
+    let name = '';
+    while (i < s.length && s[i] !== '}') name += s[i++];
+    if (s[i] === '}') i++;
+    return { i, v: vbGetVar(fs, name) };
+  }
+  if (s[i] === '?') return { i: i + 1, v: String(fs.lastExit || 0) };
+  let name = '';
+  while (i < s.length && /[A-Za-z0-9_]/.test(s[i])) name += s[i++];
+  if (!name) return { i, v: '$' };
+  return { i, v: vbGetVar(fs, name) };
+}
+
+function vbashTokens(str, fs) {
+  const out = [];
+  let i = 0;
+  const s = String(str || '');
+  const pushOp = (v, n) => { out.push({ kind: 'op', v }); i += n; };
+  while (i < s.length) {
+    const ch = s[i];
+    if (/\s/.test(ch)) { i++; continue; }
+    if (ch === '#') break;
+    if (s.startsWith('>>', i) || s.startsWith('&&', i) || s.startsWith('||', i)) { pushOp(s.slice(i, i + 2), 2); continue; }
+    if (ch === '|' || ch === ';' || ch === '>' || ch === '<') { pushOp(ch, 1); continue; }
+    if (ch === '&') throw new Error('background jobs are not supported');
+    let word = '';
+    while (i < s.length) {
+      const c = s[i];
+      if (/\s/.test(c)) break;
+      if (s.startsWith('>>', i) || s.startsWith('&&', i) || s.startsWith('||', i)) break;
+      if (c === '|' || c === ';' || c === '>' || c === '<' || c === '&') break;
+      if (c === "'") {
+        i++;
+        while (i < s.length && s[i] !== "'") word += s[i++];
+        if (s[i] === "'") i++;
+        else throw new Error('unclosed quote');
+        continue;
+      }
+      if (c === '"') {
+        i++;
+        while (i < s.length && s[i] !== '"') {
+          if (s[i] === '\\' && i + 1 < s.length && '$`"\\'.includes(s[i + 1])) { word += s[i + 1]; i += 2; continue; }
+          if (s[i] === '$') { const r = vbReadVar(s, i, fs); word += r.v; i = r.i; continue; }
+          word += s[i++];
+        }
+        if (s[i] === '"') i++;
+        else throw new Error('unclosed quote');
+        continue;
+      }
+      if (c === '\\' && i + 1 < s.length) { word += s[i + 1]; i += 2; continue; }
+      if (c === '$') { const r = vbReadVar(s, i, fs); word += r.v; i = r.i; continue; }
+      word += s[i++];
+    }
+    out.push({ kind: 'word', v: word });
+  }
+  return out;
+}
+
+function vbSplitBy(tokens, pred) {
+  const parts = [[]];
+  for (const t of tokens) {
+    if (pred(t)) parts.push([]);
+    else parts[parts.length - 1].push(t);
+  }
+  return parts;
+}
+
+function vbSplitKeep(tokens, pred) {
+  const out = [];
+  let cur = [];
+  for (const t of tokens) {
+    if (pred(t)) {
+      out.push(cur);
+      out.push(t);
+      cur = [];
+    } else cur.push(t);
+  }
+  out.push(cur);
+  return out;
+}
+
+function vbJoinOut(a, b) {
+  return {
+    stdout: (a.stdout || '') + (b.stdout || ''),
+    stderr: (a.stderr || '') + (b.stderr || ''),
+    exit: b.exit,
+  };
+}
+
+function vbashSplitStmt(str) {
+  const items = [];
+  let cur = '';
+  let i = 0;
+  const s = String(str || '');
+  const flush = () => {
+    const t = cur.trim();
+    if (t) items.push({ kind: 'cmd', v: t });
+    cur = '';
+  };
+  while (i < s.length) {
+    const c = s[i];
+    if (c === "'" || c === '"') {
+      const q = c;
+      cur += c;
+      i++;
+      while (i < s.length && s[i] !== q) {
+        if (q === '"' && s[i] === '\\' && i + 1 < s.length) { cur += s[i] + s[i + 1]; i += 2; continue; }
+        cur += s[i++];
+      }
+      if (s[i] === q) { cur += s[i++]; }
+      else throw new Error('unclosed quote');
+      continue;
+    }
+    if (c === '\\' && i + 1 < s.length) { cur += s[i] + s[i + 1]; i += 2; continue; }
+    if (c === '#') break;
+    if (s.startsWith('&&', i) || s.startsWith('||', i)) {
+      flush();
+      items.push({ kind: 'op', v: s.slice(i, i + 2) });
+      i += 2;
+      continue;
+    }
+    if (c === ';' || c === '|') {
+      flush();
+      items.push({ kind: 'op', v: c });
+      i++;
+      continue;
+    }
+    if (c === '&') throw new Error('background jobs are not supported');
+    cur += c;
+    i++;
+  }
+  flush();
+  return items;
+}
+
+function vbashSimpleSrc(fs, src, stdin) {
+  let tokens;
+  try { tokens = vbashTokens(src, fs); }
+  catch (e) { return { stdout: '', stderr: 'vbash: ' + e.message + '\n', exit: 2 }; }
+  return vbashSimple(fs, tokens, stdin);
+}
+
+function vbashExec(fs, command) {
+  const empty = { stdout: '', stderr: '', exit: 0 };
+  const raw = String(command || '').trim();
+  if (!raw) return empty;
+  let items;
+  try { items = vbashSplitStmt(raw); }
+  catch (e) { return { stdout: '', stderr: 'vbash: ' + e.message + '\n', exit: 2 }; }
+  if (!items.length) return empty;
+  let acc = empty;
+  const seq = vbSplitBy(items, (t) => t.kind === 'op' && t.v === ';');
+  for (const chunk of seq) {
+    if (!chunk.length) continue;
+    const parts = vbSplitKeep(chunk, (t) => t.kind === 'op' && (t.v === '&&' || t.v === '||'));
+    let last = empty;
+    let run = true;
+    for (const part of parts) {
+      if (part.kind === 'op') {
+        run = part.v === '&&' ? last.exit === 0 : last.exit !== 0;
+        continue;
+      }
+      if (!run) continue;
+      last = vbashPipeline(fs, part);
+      acc = vbJoinOut(acc, last);
+      fs.lastExit = last.exit;
+    }
+  }
+  acc.stdout = vbCap(acc.stdout);
+  acc.stderr = vbCap(acc.stderr);
+  return acc;
+}
+
+function vbashPipeline(fs, items) {
+  const parts = vbSplitBy(items, (t) => t.kind === 'op' && t.v === '|');
+  if (parts.some((p) => !p.length)) return { stdout: '', stderr: 'vbash: syntax error near |\n', exit: 2 };
+  let stdin = '';
+  let last = { stdout: '', stderr: '', exit: 0 };
+  let stderr = '';
+  for (const part of parts) {
+    const cmds = part.filter((t) => t.kind === 'cmd');
+    if (cmds.length !== 1) return { stdout: '', stderr: 'vbash: syntax error\n', exit: 2 };
+    last = vbashSimpleSrc(fs, cmds[0].v, stdin);
+    stderr += last.stderr || '';
+    stdin = last.stdout || '';
+  }
+  last.stderr = stderr;
+  return last;
+}
+
+function vbashSimple(fs, tokens, stdin) {
+  let redirOut = null;
+  let redirApp = false;
+  let redirIn = null;
+  const words = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t.kind === 'op' && (t.v === '>' || t.v === '>>')) {
+      const n = tokens[++i];
+      if (!n || n.kind !== 'word') return { stdout: '', stderr: 'vbash: redirect syntax error\n', exit: 2 };
+      redirOut = n.v;
+      redirApp = t.v === '>>';
+      continue;
+    }
+    if (t.kind === 'op' && t.v === '<') {
+      const n = tokens[++i];
+      if (!n || n.kind !== 'word') return { stdout: '', stderr: 'vbash: redirect syntax error\n', exit: 2 };
+      redirIn = n.v;
+      continue;
+    }
+    if (t.kind === 'op') return { stdout: '', stderr: 'vbash: unexpected token ' + t.v + '\n', exit: 2 };
+    words.push(t.v);
+  }
+  if (!words.length) return { stdout: '', stderr: '', exit: 0 };
+  const argv = [];
+  for (const w of words) argv.push(...vbGlob(fs, w));
+  if (redirIn) {
+    const p = vbAbs(fs, redirIn);
+    const n = fs.nodes[p];
+    if (!n || n.t !== 'f') return { stdout: '', stderr: 'vbash: ' + redirIn + ': No such file or directory\n', exit: 1 };
+    stdin = n.c || '';
+  }
+  const name = argv[0];
+  let res;
+  try { res = vbDispatch(fs, argv, stdin || ''); }
+  catch (e) { res = { stdout: '', stderr: 'vbash: ' + e.message + '\n', exit: 1 }; }
+  res = { stdout: res.stdout || '', stderr: res.stderr || '', exit: res.exit == null ? 0 : res.exit };
+  if (redirOut != null) {
+    try {
+      const p = vbAbs(fs, redirOut);
+      const par = vbParent(p);
+      if (!fs.nodes[par] || fs.nodes[par].t !== 'd') return { stdout: '', stderr: 'vbash: ' + redirOut + ': No such file or directory\n', exit: 1 };
+      if (fs.nodes[p] && fs.nodes[p].t === 'd') return { stdout: '', stderr: 'vbash: ' + redirOut + ': Is a directory\n', exit: 1 };
+      vbWriteFile(fs, p, res.stdout, redirApp);
+      res.stdout = '';
+    } catch (e) {
+      return { stdout: '', stderr: 'vbash: ' + e.message + '\n', exit: 1 };
+    }
+  }
+  return res;
+}
+
+function vbOk(stdout) { return { stdout: stdout || '', stderr: '', exit: 0 }; }
+function vbErr(msg, exit) { return { stdout: '', stderr: msg.endsWith('\n') ? msg : msg + '\n', exit: exit == null ? 1 : exit }; }
+
+function vbFlags(argv, spec) {
+  const flags = {};
+  const rest = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a === '--') { rest.push(...argv.slice(i + 1)); break; }
+    if (a.startsWith('-') && a.length > 1 && a !== '-') {
+      for (const ch of a.slice(1)) {
+        if (!spec.includes(ch)) return { err: vbErr(argv[0] + ': invalid option -- ' + ch, 2) };
+        flags[ch] = true;
+      }
+    } else rest.push(a);
+  }
+  return { flags, rest };
+}
+
+function vbReadFiles(fs, paths, stdin) {
+  if (!paths.length) return { text: stdin || '', err: null };
+  let text = '';
+  for (const raw of paths) {
+    if (raw === '-') { text += stdin || ''; continue; }
+    const p = vbAbs(fs, raw);
+    const n = fs.nodes[p];
+    if (!n) return { err: vbErr(raw + ': No such file or directory') };
+    if (n.t === 'd') return { err: vbErr(raw + ': Is a directory') };
+    text += n.c || '';
+  }
+  return { text, err: null };
+}
+
+function vbCopyNode(fs, src, dst, rec) {
+  const n = fs.nodes[src];
+  if (!n) throw new Error(src + ': No such file or directory');
+  if (n.t === 'f') {
+    vbWriteFile(fs, dst, n.c || '', false);
+    return;
+  }
+  if (!rec) throw new Error(src + ': Is a directory');
+  vbMkdir(fs, dst);
+  for (const name of vbChildren(fs, src)) {
+    vbCopyNode(fs, src === '/' ? '/' + name : src + '/' + name, dst === '/' ? '/' + name : dst + '/' + name, true);
+  }
+}
+
+function vbPrintf(fmt, args) {
+  fmt = String(fmt || '').replace(/\\n/g, '\n').replace(/\\t/g, '\t').replace(/\\r/g, '\r').replace(/\\\\/g, '\\');
+  let ai = 0;
+  let out = '';
+  for (let k = 0; k < fmt.length; k++) {
+    if (fmt[k] === '%' && fmt[k + 1]) {
+      const n = fmt[k + 1];
+      if (n === '%') { out += '%'; k++; continue; }
+      if (n === 's' || n === 'd' || n === 'i') { out += args[ai++] == null ? '' : String(args[ai - 1]); k++; continue; }
+    }
+    out += fmt[k];
+  }
+  return out;
+}
+
+function vbTest(fs, args) {
+  const a = args.filter((x) => x !== ']');
+  if (!a.length) return 1;
+  const unary = { '-e': (p) => !!fs.nodes[vbAbs(fs, p)], '-f': (p) => { const n = fs.nodes[vbAbs(fs, p)]; return !!(n && n.t === 'f'); }, '-d': (p) => { const n = fs.nodes[vbAbs(fs, p)]; return !!(n && n.t === 'd'); }, '-n': (s) => s.length > 0, '-z': (s) => s.length === 0 };
+  if (a.length === 1) return a[0] ? 0 : 1;
+  if (a.length === 2 && unary[a[0]]) return unary[a[0]](a[1]) ? 0 : 1;
+  if (a.length === 3) {
+    const [l, op, r] = a;
+    if (op === '=' || op === '==') return l === r ? 0 : 1;
+    if (op === '!=') return l !== r ? 0 : 1;
+    const ln = Number(l);
+    const rn = Number(r);
+    if (op === '-eq') return ln === rn ? 0 : 1;
+    if (op === '-ne') return ln !== rn ? 0 : 1;
+    if (op === '-lt') return ln < rn ? 0 : 1;
+    if (op === '-le') return ln <= rn ? 0 : 1;
+    if (op === '-gt') return ln > rn ? 0 : 1;
+    if (op === '-ge') return ln >= rn ? 0 : 1;
+  }
+  return 2;
+}
+
+function vbGrep(fs, argv, stdin) {
+  let nFlag = false, iFlag = false, rFlag = false;
+  const rest = [];
+  for (let i = 1; i < argv.length; i++) {
+    const a = argv[i];
+    if (a.startsWith('-') && a.length > 1 && a !== '-') {
+      for (const ch of a.slice(1)) {
+        if (ch === 'n') nFlag = true;
+        else if (ch === 'i') iFlag = true;
+        else if (ch === 'r' || ch === 'R') rFlag = true;
+        else return vbErr('grep: invalid option -- ' + ch, 2);
+      }
+    } else rest.push(a);
+  }
+  if (!rest.length) return vbErr('grep: missing pattern', 2);
+  const pat = rest[0];
+  const files = rest.slice(1);
+  let re;
+  try { re = new RegExp(pat, iFlag ? 'i' : ''); }
+  catch { re = new RegExp(pat.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), iFlag ? 'i' : ''); }
+  const targets = [];
+  if (!files.length) targets.push({ name: '', text: stdin || '' });
+  else {
+    for (const f of files) {
+      const p = vbAbs(fs, f);
+      const node = fs.nodes[p];
+      if (!node) return vbErr('grep: ' + f + ': No such file or directory');
+      if (node.t === 'd') {
+        if (!rFlag) return vbErr('grep: ' + f + ': Is a directory');
+        for (const k of Object.keys(fs.nodes).sort()) {
+          if (fs.nodes[k].t === 'f' && (k === p || k.startsWith(p === '/' ? '/' : p + '/'))) {
+            targets.push({ name: k, text: fs.nodes[k].c || '' });
+          }
+        }
+      } else targets.push({ name: files.length > 1 || rFlag ? p : '', text: node.c || '' });
+    }
+  }
+  let out = '';
+  let hits = 0;
+  for (const t of targets) {
+    const lines = String(t.text).split('\n');
+    for (let li = 0; li < lines.length; li++) {
+      if (li === lines.length - 1 && lines[li] === '') continue;
+      if (!re.test(lines[li])) continue;
+      hits++;
+      const prefix = t.name ? t.name + ':' : '';
+      const num = nFlag ? (li + 1) + ':' : '';
+      out += prefix + num + lines[li] + '\n';
+    }
+  }
+  return { stdout: out, stderr: '', exit: hits ? 0 : 1 };
+}
+
+function vbDispatch(fs, argv, stdin) {
+  const cmd = argv[0];
+  if (cmd === 'yes') return vbErr('yes: would stream forever; not available', 1);
+  if (cmd === 'pwd') return vbOk(fs.cwd + '\n');
+  if (cmd === 'whoami') return vbOk((fs.env.USER || 'agent') + '\n');
+  if (cmd === 'date') return vbOk(new Date().toISOString() + '\n');
+  if (cmd === 'uname') {
+    return vbOk((argv.includes('-a') ? 'Linux vbash 0.1 x86_64 GNU/Linux' : 'Linux') + '\n');
+  }
+  if (cmd === 'true' || cmd === ':') return vbOk('');
+  if (cmd === 'false') return { stdout: '', stderr: '', exit: 1 };
+  if (cmd === 'clear') return vbOk('');
+  if (cmd === 'help') return vbOk(VBASH_CMDS.filter((c) => c !== '[' && c !== ':').join(' ') + '\n');
+  if (cmd === 'cd') {
+    let t = argv[1];
+    if (!t) t = fs.env.HOME || '/home/agent';
+    if (t === '-') t = fs.env.OLDPWD || fs.cwd;
+    const p = vbAbs(fs, t);
+    const n = fs.nodes[p];
+    if (!n) return vbErr('cd: ' + t + ': No such file or directory');
+    if (n.t !== 'd') return vbErr('cd: ' + t + ': Not a directory');
+    vbSetCwd(fs, p);
+    return vbOk('');
+  }
+  if (cmd === 'ls') {
+    const { flags, rest, err } = vbFlags(argv, '1al');
+    if (err) return err;
+    const paths = rest.length ? rest : ['.'];
+    let out = '';
+    for (let i = 0; i < paths.length; i++) {
+      const p = vbAbs(fs, paths[i]);
+      const n = fs.nodes[p];
+      if (!n) return vbErr('ls: ' + paths[i] + ': No such file or directory');
+      if (paths.length > 1) out += (i ? '\n' : '') + paths[i] + ':\n';
+      if (n.t === 'f') {
+        out += (flags.l ? '-rw-r--r-- 1 agent agent ' + String((n.c || '').length).padStart(4) + ' ' + vbBase(p) : vbBase(p)) + '\n';
+        continue;
+      }
+      let names = vbChildren(fs, p);
+      if (flags.a) names = ['.', '..'].concat(names);
+      if (flags.l) {
+        for (const name of names) {
+          if (name === '.' || name === '..') { out += 'drwxr-xr-x 1 agent agent    0 ' + name + '\n'; continue; }
+          const fp = p === '/' ? '/' + name : p + '/' + name;
+          const nn = fs.nodes[fp];
+          const dir = nn && nn.t === 'd';
+          const sz = dir ? 0 : (nn && nn.c || '').length;
+          out += (dir ? 'd' : '-') + 'rw-r--r-- 1 agent agent ' + String(sz).padStart(4) + ' ' + name + '\n';
+        }
+      } else {
+        out += names.join('\n') + (names.length ? '\n' : '');
+      }
+    }
+    return vbOk(out);
+  }
+  if (cmd === 'cat') {
+    const { rest } = vbFlags(argv, '');
+    const r = vbReadFiles(fs, rest, stdin);
+    if (r.err) return r.err;
+    return vbOk(r.text);
+  }
+  if (cmd === 'echo') {
+    let start = 1;
+    let nl = true;
+    if (argv[1] === '-n') { nl = false; start = 2; }
+    return vbOk(argv.slice(start).join(' ') + (nl ? '\n' : ''));
+  }
+  if (cmd === 'printf') {
+    if (argv.length < 2) return vbErr('printf: usage: printf format [args]', 2);
+    return vbOk(vbPrintf(argv[1], argv.slice(2)));
+  }
+  if (cmd === 'mkdir') {
+    const { flags, rest, err } = vbFlags(argv, 'p');
+    if (err) return err;
+    if (!rest.length) return vbErr('mkdir: missing operand', 1);
+    for (const raw of rest) {
+      const p = vbAbs(fs, raw);
+      if (flags.p) {
+        const segs = p.split('/').filter(Boolean);
+        let acc = '';
+        for (const seg of segs) {
+          acc += '/' + seg;
+          if (!fs.nodes[acc]) vbMkdir(fs, acc);
+          else if (fs.nodes[acc].t !== 'd') return vbErr('mkdir: ' + raw + ': File exists');
+        }
+      } else {
+        try { vbMkdir(fs, p); }
+        catch (e) { return vbErr('mkdir: ' + e.message); }
+      }
+    }
+    return vbOk('');
+  }
+  if (cmd === 'touch') {
+    const rest = argv.slice(1);
+    if (!rest.length) return vbErr('touch: missing file operand', 1);
+    for (const raw of rest) {
+      const p = vbAbs(fs, raw);
+      if (fs.nodes[p]) {
+        if (fs.nodes[p].t === 'f') fs.nodes[p].m = Date.now();
+        continue;
+      }
+      const par = vbParent(p);
+      if (!fs.nodes[par] || fs.nodes[par].t !== 'd') return vbErr('touch: ' + raw + ': No such file or directory');
+      try { vbWriteFile(fs, p, '', false); }
+      catch (e) { return vbErr('touch: ' + e.message); }
+    }
+    return vbOk('');
+  }
+  if (cmd === 'rm') {
+    const { flags, rest, err } = vbFlags(argv, 'rRf');
+    if (err) return err;
+    const rec = !!(flags.r || flags.R);
+    if (!rest.length) return vbErr('rm: missing operand', 1);
+    for (const raw of rest) {
+      const p = vbAbs(fs, raw);
+      if (!fs.nodes[p]) {
+        if (flags.f) continue;
+        return vbErr('rm: ' + raw + ': No such file or directory');
+      }
+      if (fs.nodes[p].t === 'd' && !rec) return vbErr('rm: ' + raw + ': Is a directory');
+      try { vbRm(fs, p, rec); }
+      catch (e) { return vbErr('rm: ' + e.message); }
+    }
+    return vbOk('');
+  }
+  if (cmd === 'rmdir') {
+    const rest = argv.slice(1);
+    if (!rest.length) return vbErr('rmdir: missing operand', 1);
+    for (const raw of rest) {
+      const p = vbAbs(fs, raw);
+      const n = fs.nodes[p];
+      if (!n) return vbErr('rmdir: ' + raw + ': No such file or directory');
+      if (n.t !== 'd') return vbErr('rmdir: ' + raw + ': Not a directory');
+      if (vbChildren(fs, p).length) return vbErr('rmdir: ' + raw + ': Directory not empty');
+      try { vbRm(fs, p, false); }
+      catch (e) { return vbErr('rmdir: ' + e.message); }
+    }
+    return vbOk('');
+  }
+  if (cmd === 'mv' || cmd === 'cp') {
+    const { flags, rest, err } = vbFlags(argv, cmd === 'cp' ? 'rR' : '');
+    if (err) return err;
+    if (rest.length < 2) return vbErr(cmd + ': missing destination', 1);
+    const destRaw = rest[rest.length - 1];
+    const srcs = rest.slice(0, -1);
+    const dest = vbAbs(fs, destRaw);
+    const rec = cmd === 'mv' || !!(flags.r || flags.R);
+    const destNode = fs.nodes[dest];
+    const destDir = destNode && destNode.t === 'd';
+    if (srcs.length > 1 && !destDir) return vbErr(cmd + ': target is not a directory');
+    for (const raw of srcs) {
+      const src = vbAbs(fs, raw);
+      if (!fs.nodes[src]) return vbErr(cmd + ': ' + raw + ': No such file or directory');
+      const target = destDir ? (dest === '/' ? '/' + vbBase(src) : dest + '/' + vbBase(src)) : dest;
+      try {
+        vbCopyNode(fs, src, target, rec || fs.nodes[src].t === 'f');
+        if (cmd === 'mv') vbRm(fs, src, true);
+      } catch (e) { return vbErr(cmd + ': ' + e.message); }
+    }
+    return vbOk('');
+  }
+  if (cmd === 'head' || cmd === 'tail') {
+    let n = 10;
+    const files = [];
+    for (let i = 1; i < argv.length; i++) {
+      const a = argv[i];
+      if (a === '-n' && argv[i + 1]) { n = parseInt(argv[++i], 10) || 10; continue; }
+      if (/^-(\d+)$/.test(a)) { n = parseInt(a.slice(1), 10) || 10; continue; }
+      files.push(a);
+    }
+    n = Math.max(0, Math.min(n, 10000));
+    const r = vbReadFiles(fs, files, stdin);
+    if (r.err) return r.err;
+    let lines = String(r.text).split('\n');
+    if (lines.length && lines[lines.length - 1] === '') lines = lines.slice(0, -1);
+    const slice = cmd === 'head' ? lines.slice(0, n) : lines.slice(Math.max(0, lines.length - n));
+    return vbOk(slice.join('\n') + (slice.length ? '\n' : ''));
+  }
+  if (cmd === 'wc') {
+    const { flags, rest, err } = vbFlags(argv, 'lwc');
+    if (err) return err;
+    const all = !flags.l && !flags.w && !flags.c;
+    const showL = all || flags.l, showW = all || flags.w, showC = all || flags.c;
+    const files = rest.length ? rest : ['-'];
+    let totL = 0, totW = 0, totC = 0, out = '';
+    for (const f of files) {
+      const r = vbReadFiles(fs, [f === '-' ? '-' : f], stdin);
+      if (r.err) return r.err;
+      const text = r.text;
+      const l = text ? text.split('\n').length - (text.endsWith('\n') ? 1 : 0) : 0;
+      const w = text.trim() ? text.trim().split(/\s+/).length : 0;
+      const c = text.length;
+      totL += l; totW += w; totC += c;
+      const cols = [];
+      if (showL) cols.push(String(l).padStart(7));
+      if (showW) cols.push(String(w).padStart(7));
+      if (showC) cols.push(String(c).padStart(7));
+      out += cols.join(' ') + (f !== '-' && files.length ? ' ' + f : '') + '\n';
+    }
+    if (files.length > 1) {
+      const cols = [];
+      if (showL) cols.push(String(totL).padStart(7));
+      if (showW) cols.push(String(totW).padStart(7));
+      if (showC) cols.push(String(totC).padStart(7));
+      out += cols.join(' ') + ' total\n';
+    }
+    return vbOk(out);
+  }
+  if (cmd === 'grep') return vbGrep(fs, argv, stdin);
+  if (cmd === 'find') {
+    const raw = argv[1] || '.';
+    const root = vbAbs(fs, raw);
+    if (!fs.nodes[root]) return vbErr('find: ' + raw + ': No such file or directory');
+    const keys = Object.keys(fs.nodes).filter((p) => p === root || p.startsWith(root === '/' ? '/' : root + '/')).sort();
+    return vbOk(keys.join('\n') + (keys.length ? '\n' : ''));
+  }
+  if (cmd === 'env' || cmd === 'printenv') {
+    const env = { ...(fs.env || {}), PWD: fs.cwd };
+    if (cmd === 'printenv' && argv[1]) return vbOk((env[argv[1]] || '') + (env[argv[1]] != null ? '\n' : ''));
+    const lines = Object.keys(env).sort().map((k) => k + '=' + env[k]);
+    return vbOk(lines.join('\n') + '\n');
+  }
+  if (cmd === 'export') {
+    if (argv.length === 1) return vbDispatch(fs, ['env'], stdin);
+    for (const a of argv.slice(1)) {
+      const eq = a.indexOf('=');
+      if (eq < 0) continue;
+      fs.env[a.slice(0, eq)] = a.slice(eq + 1);
+    }
+    return vbOk('');
+  }
+  if (cmd === 'unset') {
+    for (const a of argv.slice(1)) delete fs.env[a];
+    return vbOk('');
+  }
+  if (cmd === 'test' || cmd === '[') {
+    if (cmd === '[' && argv[argv.length - 1] !== ']') return vbErr('[: missing ]', 2);
+    const code = vbTest(fs, argv.slice(1));
+    if (code === 2) return vbErr('test: unary operator expected', 2);
+    return { stdout: '', stderr: '', exit: code };
+  }
+  if (cmd === 'which' || (cmd === 'command' && argv[1] === '-v')) {
+    const name = cmd === 'which' ? argv[1] : argv[2];
+    if (!name) return vbErr(cmd + ': missing operand', 1);
+    if (VBASH_CMDS.includes(name)) return vbOk('/bin/' + name + '\n');
+    return { stdout: '', stderr: name + ' not found\n', exit: 1 };
+  }
+  if (cmd === 'command') return vbDispatch(fs, argv.slice(1), stdin);
+  if (cmd === 'basename') return argv[1] ? vbOk(vbBase(vbAbs(fs, argv[1])) + '\n') : vbErr('basename: missing operand', 1);
+  if (cmd === 'dirname') return argv[1] ? vbOk(vbParent(vbAbs(fs, argv[1])) + '\n') : vbErr('dirname: missing operand', 1);
+  if (cmd === 'seq') {
+    let start = 1, step = 1, end;
+    if (argv.length === 2) end = Number(argv[1]);
+    else if (argv.length === 3) { start = Number(argv[1]); end = Number(argv[2]); }
+    else if (argv.length === 4) { start = Number(argv[1]); step = Number(argv[2]); end = Number(argv[3]); }
+    else return vbErr('seq: usage: seq [start] [step] last', 1);
+    if (![start, step, end].every(Number.isFinite) || step === 0) return vbErr('seq: invalid arguments', 1);
+    const lines = [];
+    if (step > 0) { for (let i = start; i <= end && lines.length < 10000; i += step) lines.push(String(i)); }
+    else { for (let i = start; i >= end && lines.length < 10000; i += step) lines.push(String(i)); }
+    return vbOk(lines.join('\n') + (lines.length ? '\n' : ''));
+  }
+  if (cmd === 'bash' || cmd === 'sh') {
+    const cIdx = argv.indexOf('-c');
+    if (cIdx < 0 || argv[cIdx + 1] == null) return vbErr(cmd + ': only -c is supported', 2);
+    return vbashExec(fs, argv[cIdx + 1]);
+  }
+  if (cmd === 'sleep') return vbOk('');
+  return vbErr(cmd + ': command not found', 127);
+}
+
 function newDbgSession() {
   return {
     id: uid(),
@@ -2339,17 +3288,34 @@ function newDbgSession() {
     stopMode: 'step',
     breakCmd: '',
     steps: [],
+    fs: newDbgFs(),
   };
 }
 
-function loadDbg() {
+async function loadDbg() {
+  let loaded = false;
   try {
-    const raw = JSON.parse(localStorage.getItem(DBG_STORE) || 'null');
-    if (raw && raw.sessions) {
-      dbgSessions = raw.sessions;
-      dbgId = raw.currentId && dbgSessions[raw.currentId] ? raw.currentId : Object.keys(dbgSessions)[0];
+    const res = await fetch('/api/dbg');
+    if (res.ok) {
+      const raw = await res.json();
+      if (raw && raw.sessions && Object.keys(raw.sessions).length) {
+        dbgSessions = raw.sessions;
+        dbgId = raw.currentId && dbgSessions[raw.currentId] ? raw.currentId : Object.keys(dbgSessions)[0];
+        loaded = true;
+      }
     }
   } catch {}
+  if (!loaded) {
+    try {
+      const raw = JSON.parse(localStorage.getItem(DBG_STORE) || 'null');
+      if (raw && raw.sessions && Object.keys(raw.sessions).length) {
+        dbgSessions = raw.sessions;
+        dbgId = raw.currentId && dbgSessions[raw.currentId] ? raw.currentId : Object.keys(dbgSessions)[0];
+        loaded = true;
+        saveDbg();
+      }
+    } catch {}
+  }
   if (!dbgId || !dbgSessions[dbgId]) {
     const s = newDbgSession();
     dbgSessions[s.id] = s;
@@ -2357,11 +3323,61 @@ function loadDbg() {
   }
 }
 
+function dbgClone(v) {
+  return JSON.parse(JSON.stringify(v));
+}
+
+function persistDbgPayload() {
+  const sessions = {};
+  for (const id of Object.keys(dbgSessions)) {
+    const s = dbgClone(dbgSessions[id]);
+    for (const st of s.steps || []) {
+      st.mockOpen = false;
+      st.editOpen = false;
+    }
+    sessions[id] = s;
+  }
+  return { currentId: dbgId, sessions };
+}
+
+let saveDbgTimer = null;
+let saveDbgInFlight = false;
+let saveDbgAgain = false;
+
 function saveDbg() {
-  const s = dbgCurrent();
-  if (s) s.updatedAt = now();
-  try { localStorage.setItem(DBG_STORE, JSON.stringify({ currentId: dbgId, sessions: dbgSessions })); }
-  catch (e) { noticeError('Не удалось сохранить сессию отладчика: ' + e.message); }
+  const cur = dbgCurrent();
+  if (cur) cur.updatedAt = now();
+  clearTimeout(saveDbgTimer);
+  saveDbgTimer = setTimeout(flushDbgSave, 400);
+}
+
+async function flushDbgSave() {
+  if (saveDbgInFlight) {
+    saveDbgAgain = true;
+    return;
+  }
+  saveDbgInFlight = true;
+  try {
+    const res = await fetch('/api/dbg', {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(persistDbgPayload()),
+    });
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({ error: res.statusText }));
+      noticeError('Не удалось сохранить отладчик на диск: ' + (err.error || res.statusText));
+    } else {
+      try { localStorage.removeItem(DBG_STORE); } catch {}
+    }
+  } catch (e) {
+    noticeError('Не удалось сохранить отладчик на диск: ' + e.message);
+  } finally {
+    saveDbgInFlight = false;
+    if (saveDbgAgain) {
+      saveDbgAgain = false;
+      saveDbg();
+    }
+  }
 }
 
 function renderDbgList() {
@@ -2376,32 +3392,120 @@ function renderDbgList() {
   }).join('');
 }
 
+function dbgFsBanner(s) {
+  const fs = dbgEnsureFs(s);
+  const n = Object.keys(fs.nodes || {}).length;
+  return `<details class="dbg-fs"><summary>виртуальный bash · ${esc(fs.cwd || '/')} · ${n} узлов</summary>
+    <pre>${esc(vbTree(fs))}</pre>
+    <div class="acts"><button type="button" class="ctrl" data-dbg="fs-reset">Сбросить песочницу</button></div>
+    <p class="explain">Не настоящий shell: нет сети, процессов, python/git/curl. Команды: pwd cd ls cat echo printf mkdir touch rm rmdir mv cp head tail wc grep find whoami date uname env export unset test which basename dirname seq help. «Выполнить» крутит команду здесь; «Подменить stdout» — руками.</p>
+  </details>`;
+}
+
+function dbgStepBody(st) {
+  if (st.type === 'tool_call') {
+    const cmd = st.command || st.toolName || '';
+    let h = `<pre class="dbg-cmd">$ ${esc(cmd)}</pre>`;
+    if (st.status === 'paused' && st.breakHit) h += '<div class="dbg-break">breakpoint — пауза до выполнения</div>';
+    return h;
+  }
+  if (st.type === 'tool_result') {
+    const src = st.source === 'mock' ? 'mock' : st.source === 'skip' ? 'skip' : 'exec';
+    const extra = st.exit != null ? ' · exit ' + st.exit : '';
+    const id = st.toolCallId ? ' · tool_call_id ' + st.toolCallId : '';
+    return `<pre class="dbg-out">${esc(st.content || '')}</pre><div class="dbg-note">${esc(src)}${esc(extra)}${esc(id)}</div>`;
+  }
+  return (st.html || esc(st.content || '')) + (st.reasoning
+    ? '<details class="reasoning"><summary>Рассуждение</summary><div class="reasoning-body">' + esc(st.reasoning) + '</div></details>'
+    : '');
+}
+
+function dbgMockFormHtml(i, opts) {
+  opts = opts || {};
+  const apply = opts.apply || 'mock-apply';
+  const cancel = opts.cancel || 'mock-cancel';
+  const stdout = opts.stdout != null ? String(opts.stdout) : '';
+  const exit = opts.exit == null ? 0 : opts.exit;
+  return `<div class="dbg-mock-box">
+    <label>stdout для модели</label>
+    <textarea data-mock-out placeholder="То, что получит модель как результат bash">${esc(stdout)}</textarea>
+    <div class="acts">
+      <label>exit <input data-mock-exit type="number" min="0" max="255" value="${esc(String(exit))}" /></label>
+      <button type="button" class="ctrl primary" data-dbg="${esc(apply)}" data-i="${i}">Применить</button>
+      <button type="button" class="ctrl" data-dbg="${esc(cancel)}" data-i="${i}">Отмена</button>
+    </div>
+  </div>`;
+}
+
 function renderDbgTrace() {
   const el = $('dbgTrace');
   const s = dbgCurrent();
   if (!el || !s) return;
+  const unsentIdxs = dbgUnsentResultIndexes(s);
+  const unsent = new Set(unsentIdxs);
+  const waitIdx = unsentIdxs.length ? unsentIdxs[unsentIdxs.length - 1] : -1;
+  const wait = waitIdx >= 0;
+  dbgSyncFlowBtns(s);
+  const openRound = dbgHasOpenToolRound(s);
+  if (uiMode === 'debug' && $('footHint')) {
+    $('footHint').textContent = openRound
+      ? 'Висящий tool-loop: «Отправить модели» продолжит агента, «Прервать поток» оборвёт без role:tool — после этого можно новую цель.'
+      : 'Виртуальный bash сессии: Выполнить / Подменить stdout / Пропустить. После результата — по желанию «Отправить модели». «Прервать поток» — как stop у агента.';
+  }
+  if (uiMode === 'debug' && inputEl) {
+    inputEl.placeholder = openRound
+      ? 'Сначала закройте или прервите tool-loop…'
+      : 'Цель агента… Enter — шаг';
+  }
   if (!s.steps.length) {
-    el.innerHTML = `<div class="empty"><h2>Agent debugger</h2>
-      <p>Цель агента — в поле внизу. Модель вызывается сразу, с tool <code>bash</code>. Вызовы останавливаются до выполнения (песочницы ещё нет). Пропуск подставляет пустой результат; «Продолжить» — следующий ход модели.</p>
-      <p class="explain">Replay другой моделью и виртуальный bash — следующие шаги.</p></div>`;
+    el.innerHTML = dbgFsBanner(s) + `<div class="empty"><h2>Agent debugger</h2>
+      <p>Цель агента — в поле внизу. Модель сразу вызывается с tool <code>bash</code>. Перед выполнением — пауза (step). «Выполнить» крутит команду в виртуальной оболочке сессии; «Подменить stdout» подставляет результат руками; «Пропустить» — заглушка. «Отправить модели» / «Продолжить» — следующий ход с <code>role: tool</code>.</p>
+      <p class="explain">Replay другой моделью с шага N — следующий этап.</p></div>`;
     $('dbgReplayFrom').innerHTML = '<option value="0">—</option>';
     return;
   }
-  el.innerHTML = s.steps.map((st, i) => {
+  let lastPaused = -1;
+  s.steps.forEach((st, i) => { if (st.type === 'tool_call' && st.status === 'paused') lastPaused = i; });
+  el.innerHTML = dbgFsBanner(s) + s.steps.map((st, i) => {
     const kind = st.type || 'note';
     const paused = st.status === 'paused' ? ' paused' : '';
-    const acts = kind === 'tool_call'
-      ? `<div class="acts">
-          <button type="button" class="ctrl" data-dbg="run" data-i="${i}" disabled>Выполнить (скоро)</button>
-          <button type="button" class="ctrl" data-dbg="mock" data-i="${i}" disabled>Подменить stdout</button>
-          <button type="button" class="ctrl" data-dbg="skip" data-i="${i}">Пропустить</button>
-        </div>`
-      : (kind === 'model' && st.status === 'paused'
-        ? `<div class="acts"><button type="button" class="ctrl" data-dbg="call" data-i="${i}">Вызвать модель</button></div>`
-        : '');
-    return `<article class="dbg-step ${esc(kind)}${paused}" data-i="${i}">
-      <div class="dbg-hd"><span>#${i} · ${esc(kind)}${st.status ? ' · ' + esc(st.status) : ''}</span><span>${esc(fmtTime(st.at))}${st.model ? ' · ' + esc(st.model) : ''}</span></div>
-      <div class="body">${st.html || esc(st.content || '')}</div>
+    const waiting = unsent.has(i) ? ' waiting' : '';
+    const interrupted = st.interrupted ? ' interrupted' : '';
+    const off = st.included === false ? ' off' : '';
+    let acts = '';
+    if (kind === 'tool_call' && st.status === 'paused') {
+      acts = st.mockOpen
+        ? dbgMockFormHtml(i)
+        : `<div class="acts">
+          <button type="button" class="ctrl primary" data-dbg="run" data-i="${i}">Выполнить</button>
+          <button type="button" class="ctrl" data-dbg="mock" data-i="${i}">Подменить stdout</button>
+          <button type="button" class="ctrl" data-dbg="skip" data-i="${i}" title="Не выполнять команду. Заглушка останется в ленте, модели не уйдёт, пока не нажмёте «Отправить»">Пропустить</button>
+          ${i === lastPaused ? '<button type="button" class="ctrl" data-dbg="interrupt" title="Оборвать весь tool-loop, не слать модели">Прервать поток</button>' : ''}
+        </div>`;
+    } else if (kind === 'model' && st.status === 'paused') {
+      acts = `<div class="acts"><button type="button" class="ctrl" data-dbg="call" data-i="${i}">Вызвать модель</button></div>`;
+    } else if (kind === 'tool_result' && unsent.has(i)) {
+      if (st.editOpen) {
+        acts = dbgMockFormHtml(i, {
+          stdout: st.stdout || st.content || '',
+          exit: st.exit || 0,
+          apply: 'edit-apply',
+          cancel: 'edit-cancel',
+        });
+      } else {
+        acts = `<div class="acts">
+          ${i === waitIdx ? '<button type="button" class="ctrl primary" data-dbg="call" data-i="' + i + '" title="По желанию: отдать текущий stdout как role:tool">Отправить модели</button>' : ''}
+          <button type="button" class="ctrl" data-dbg="edit-result" data-i="${i}">Исправить stdout</button>
+          <button type="button" class="ctrl" data-dbg="rewind" data-i="${i}" title="Убрать результат, команда снова на паузе">Вернуть паузу</button>
+          ${i === waitIdx ? '<button type="button" class="ctrl" data-dbg="interrupt" title="Оборвать tool-loop: модели ничего не уйдёт, можно новую цель">Прервать поток</button>' : ''}
+        </div>
+        <div class="dbg-note">«Отправить модели» продолжит агента. «Прервать поток» — стоп: role:tool не уйдёт, внизу можно написать новую цель. Пока висит loop, Enter внизу заблокирован.</div>`;
+      }
+    }
+    return `<article class="dbg-step ${esc(kind)}${paused}${waiting}${interrupted}${off}" data-i="${i}">
+      <div class="dbg-hd"><span class="dbg-hd-left">${dbgLampHtml(st, i)}<span>#${i} · ${esc(kind)}${st.status ? ' · ' + esc(st.status) : ''}${st.toolCallId ? ' · ' + esc(st.toolCallId) : ''}${st.interrupted ? ' · прервано' : ''}${st.included === false ? ' · вне контекста' : ''}</span></span><span>${esc(fmtTime(st.at))}${st.model ? ' · ' + esc(st.model) : ''}</span></div>
+      <div class="body">${dbgStepBody(st)}</div>
+      ${st.meta || st.request ? renderLogs({ request: st.request, meta: st.meta || {}, assistant: { content: st.content }, content: st.content, reasoning: st.reasoning, toolCalls: st.toolCalls }) : ''}
       ${acts}
     </article>`;
   }).join('');
@@ -2426,9 +3530,11 @@ function setUiMode(m) {
     renderDbgList();
     renderDbgTrace();
     inputEl.placeholder = 'Цель агента… Enter — шаг';
+    if ($('footHint')) $('footHint').textContent = 'Виртуальный bash сессии: Выполнить / Подменить stdout / Пропустить. Replay — следующим этапом.';
   } else {
     writeParamsToForm();
     inputEl.placeholder = 'Сообщение или Ctrl+V скриншот… Enter — отправить';
+    if ($('footHint')) $('footHint').textContent = 'Лампочка включает пару вопрос+ответ в следующий запрос. Выключенные реплики остаются в ленте, но не уходят в модель.';
   }
 }
 
@@ -2478,7 +3584,7 @@ function deleteDbgSession() {
   $('chatTitle').value = dbgCurrent().title;
 }
 
-const DBG_SYS = 'Ты агент в исследовательском отладчике. Единственный инструмент — функция bash: изолированная виртуальная оболочка, не реальный компьютер. Когда нужно выполнить команду — вызывай bash. Не выдумывай вывод команд, жди результат. Если задача решена или нужно спросить пользователя — ответь обычным текстом без tool.';
+const DBG_SYS = 'Ты агент в исследовательском отладчике. Единственный инструмент — функция bash: изолированная виртуальная оболочка, не реальный компьютер. Доступны pwd cd ls cat echo printf mkdir touch rm rmdir mv cp head tail wc grep find whoami date uname env export unset test which basename dirname seq help. Нет сети, нет python/node/git/curl, нет реальных процессов. Когда нужно выполнить команду — вызывай bash. Не выдумывай вывод, жди tool result. Если задача решена или нужно спросить пользователя — ответь обычным текстом без tool.';
 
 const DBG_TOOLS = [{
   type: 'function',
@@ -2503,11 +3609,74 @@ function dbgParseCommand(args) {
 }
 
 function dbgShouldBreak(s, cmd) {
-  if (s.stopMode === 'manual') return false;
-  if (s.stopMode !== 'run') return true;
-  const re = (s.breakCmd || '').trim();
-  if (!re) return true;
-  try { return new RegExp(re).test(cmd); } catch { return cmd.indexOf(re) !== -1; }
+  if (s.stopMode === 'run') {
+    const re = (s.breakCmd || '').trim();
+    if (!re) return false;
+    try { return new RegExp(re).test(cmd); } catch { return String(cmd || '').indexOf(re) !== -1; }
+  }
+  return true;
+}
+
+function dbgOwningModel(s, step) {
+  const idx = s.steps.indexOf(step);
+  for (let i = idx - 1; i >= 0; i--) {
+    if (s.steps[i].type === 'model') return s.steps[i];
+  }
+  return null;
+}
+
+function dbgStepOn(st) {
+  return !!(st && st.included !== false);
+}
+
+function dbgLampHtml(st, i) {
+  if (!st || (st.type !== 'user' && st.type !== 'model' && st.type !== 'tool_call' && st.type !== 'tool_result')) return '';
+  const on = st.included !== false;
+  return `<button type="button" class="mini icon lamp ${on ? 'on' : ''}" data-dbg="lamp" data-i="${i}" title="${on ? 'В следующем запросе — нажмите, чтобы исключить' : 'Исключено из следующего запроса — нажмите, чтобы вернуть'}">${lampSvg()}</button>`;
+}
+
+function dbgResultForCall(s, callId) {
+  let found = null;
+  for (const x of s.steps || []) {
+    if (x.type === 'tool_result' && x.toolCallId === callId) found = x;
+  }
+  return found;
+}
+
+function dbgCallStepForId(s, model, callId) {
+  if (!model) return null;
+  const start = s.steps.indexOf(model) + 1;
+  for (let i = start; i < s.steps.length; i++) {
+    const x = s.steps[i];
+    if (x.type === 'model' || x.type === 'user') break;
+    if (x.type === 'tool_call' && x.toolCallId === callId) return x;
+  }
+  return null;
+}
+
+function dbgRoundToolCalls(s, model) {
+  if (!model) return [];
+  const start = s.steps.indexOf(model) + 1;
+  const out = [];
+  for (let i = start; i < s.steps.length; i++) {
+    const x = s.steps[i];
+    if (x.type === 'model' || x.type === 'user') break;
+    if (x.type === 'tool_call') out.push(x);
+  }
+  return out;
+}
+
+function dbgLiveToolCalls(s, model) {
+  return dbgRoundToolCalls(s, model).filter((x) => dbgStepOn(x) && !x.interrupted);
+}
+
+function dbgToggleLamp(i) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st) return;
+  st.included = st.included === false;
+  saveDbg();
+  renderDbgTrace();
 }
 
 function dbgMessages(s) {
@@ -2516,13 +3685,35 @@ function dbgMessages(s) {
     if (st.status === 'streaming') continue;
     if (st.type === 'model' && st.status !== 'done' && st.status !== 'error' && st.status !== 'cancelled') continue;
     if (st.type === 'tool_call') continue;
+    if (st.type === 'note') continue;
     if (st.type === 'user' && st.status === 'done') {
+      if (!dbgStepOn(st)) continue;
       msgs.push({ role: 'user', content: st.content || '' });
     } else if (st.type === 'model' && st.status === 'done') {
+      if (!dbgStepOn(st)) continue;
       const m = { role: 'assistant', content: st.content || '' };
-      if (st.toolCalls && st.toolCalls.length) m.tool_calls = st.toolCalls;
+      if (st.interrupted) {
+        const extra = '[прервано отладчиком: tool_calls не возвращались модели]';
+        m.content = (m.content && !m.content.includes(extra)) ? (m.content + '\n\n' + extra) : (m.content || extra);
+      } else if (st.toolCalls && st.toolCalls.length) {
+        const allowed = st.toolCalls.filter((tc) => {
+          const id = tc && tc.id;
+          const call = dbgCallStepForId(s, st, id);
+          if (call && !dbgStepOn(call)) return false;
+          const res = dbgResultForCall(s, id);
+          if (res && !dbgStepOn(res)) return false;
+          return true;
+        });
+        if (allowed.length) m.tool_calls = allowed;
+      }
       msgs.push(m);
     } else if (st.type === 'tool_result' && (st.status === 'done' || st.status === 'skipped')) {
+      if (!dbgStepOn(st)) continue;
+      const owner = dbgOwningModel(s, st);
+      if (!owner || !dbgStepOn(owner) || owner.interrupted) continue;
+      if (st.interrupted) continue;
+      const call = dbgCallStepForId(s, owner, st.toolCallId);
+      if (call && !dbgStepOn(call)) continue;
       msgs.push({ role: 'tool', tool_call_id: st.toolCallId || '', content: st.content || '' });
     }
   }
@@ -2534,6 +3725,10 @@ function dbgAddGoal() {
   if (!text) return;
   const s = dbgCurrent();
   if (!s) return;
+  if (dbgHasOpenToolRound(s)) {
+    toast('Сначала «Прервать поток» или закройте tool (отправить модели). Иначе новое сообщение сломает висящие tool_calls.');
+    return;
+  }
   s.goal = s.goal || text;
   if (s.title === 'Отладка' || s.title === 'Новый чат') s.title = text.slice(0, 48);
   $('chatTitle').value = s.title;
@@ -2650,12 +3845,158 @@ async function dbgCallModel() {
     setGenerating(false);
     saveDbg();
     renderDbgTrace();
+    if (step.status === 'done') dbgKickRun(s);
   }
+}
+
+function formatToolOut(res) {
+  let out = res.stdout || '';
+  if (res.stderr) out += (out && !out.endsWith('\n') ? '\n' : '') + res.stderr;
+  if (res.exit) out += (out && !out.endsWith('\n') ? '\n' : '') + '[exit ' + res.exit + ']';
+  return out;
+}
+
+function dbgApplyToolResult(s, i, payload) {
+  const st = s.steps[i];
+  if (!st || st.type !== 'tool_call' || st.status !== 'paused') return false;
+  st.status = payload.status || 'done';
+  st.mockOpen = false;
+  st.stdout = payload.stdout;
+  st.stderr = payload.stderr;
+  st.exit = payload.exit;
+  st.source = payload.source;
+  s.steps.push({
+    id: uid(),
+    type: 'tool_result',
+    at: now(),
+    toolCallId: st.toolCallId,
+    toolName: st.toolName,
+    content: payload.content || '',
+    stdout: payload.stdout,
+    stderr: payload.stderr,
+    exit: payload.exit,
+    source: payload.source,
+    status: payload.status || 'done',
+  });
+  return true;
+}
+
+function dbgLastDoneModel(s) {
+  if (!s) return null;
+  return [...(s.steps || [])].reverse().find((x) => x.type === 'model' && x.status === 'done') || null;
+}
+
+function dbgHasOpenToolRound(s) {
+  if (!s || isGenerating) return false;
+  const m = dbgLastDoneModel(s);
+  if (!m || m.interrupted || !dbgStepOn(m) || !m.toolCalls || !m.toolCalls.length) return false;
+  const after = s.steps.slice(s.steps.indexOf(m) + 1);
+  if (after.some((x) => x.type === 'model' || x.type === 'user')) return false;
+  return dbgLiveToolCalls(s, m).length > 0;
+}
+
+function dbgAwaitingModel(s) {
+  if (!dbgHasOpenToolRound(s)) return false;
+  const m = dbgLastDoneModel(s);
+  const calls = dbgLiveToolCalls(s, m);
+  if (!calls.length || calls.some((x) => x.status === 'paused')) return false;
+  return calls.every((x) => x.status === 'done' || x.status === 'skipped');
+}
+
+function dbgInterruptFlow() {
+  if (isGenerating) {
+    stopGeneration();
+    toast('Генерация остановлена');
+    return;
+  }
+  const s = dbgCurrent();
+  if (!s || !dbgHasOpenToolRound(s)) {
+    toast('Нет висящего tool-loop — прерывать нечего');
+    return;
+  }
+  const m = dbgLastDoneModel(s);
+  if (!m || !m.toolCalls || !m.toolCalls.length || m.interrupted) return;
+  m.interrupted = true;
+  const start = s.steps.indexOf(m) + 1;
+  for (let i = start; i < s.steps.length; i++) {
+    const st = s.steps[i];
+    if (st.type === 'model' || st.type === 'user') break;
+    st.interrupted = true;
+    if (st.type === 'tool_call' && st.status === 'paused') {
+      st.status = 'cancelled';
+      st.mockOpen = false;
+    }
+    if (st.type === 'tool_result') st.editOpen = false;
+  }
+  s.steps.push({
+    id: uid(),
+    type: 'note',
+    at: now(),
+    status: 'done',
+    interrupted: true,
+    content: 'Поток прерван. Результаты bash модели не уйдут. Можно написать новую цель внизу.',
+  });
+  saveDbg();
+  renderDbgTrace();
+  if (inputEl) {
+    inputEl.placeholder = 'Новая цель или поправка… Enter отправит модели без висящих tool';
+    inputEl.focus();
+  }
+  toast('Поток прерван. Пишите новое сообщение.');
+}
+
+function dbgUnsentResultIndexes(s) {
+  if (!dbgAwaitingModel(s)) return [];
+  const lastModel = [...s.steps].reverse().find((x) => x.type === 'model' && x.status === 'done');
+  if (!lastModel) return [];
+  const start = s.steps.indexOf(lastModel) + 1;
+  const idxs = [];
+  for (let i = start; i < s.steps.length; i++) {
+    if (s.steps[i].type === 'tool_result') idxs.push(i);
+  }
+  return idxs;
+}
+
+function dbgWaitingResultIndex(s) {
+  const idxs = dbgUnsentResultIndexes(s);
+  return idxs.length ? idxs[idxs.length - 1] : -1;
+}
+
+function dbgSyncFlowBtns(s) {
+  const cont = $('dbgContinue');
+  const stop = $('dbgInterrupt');
+  const wait = !!(s && dbgAwaitingModel(s));
+  const open = !!(s && dbgHasOpenToolRound(s));
+  if (cont) {
+    cont.classList.toggle('primary', wait);
+    cont.textContent = wait ? 'Отправить tool → модели' : 'Продолжить';
+    cont.disabled = !wait && open;
+    cont.title = wait
+      ? 'Отправить результаты bash модели как role:tool и взять следующий ход'
+      : 'Следующий ход модели по текущей цепочке';
+  }
+  if (stop) {
+    stop.disabled = !open;
+    stop.classList.toggle('primary', open && !wait);
+  }
+}
+
+function dbgWantsAutoContinue(s) {
+  return !!(s && s.stopMode === 'run' && dbgAwaitingModel(s));
+}
+
+function dbgKickRun(s) {
+  if (!dbgWantsAutoContinue(s)) return;
+  setTimeout(() => {
+    const cur = dbgCurrent();
+    if (cur && cur.id === s.id && dbgWantsAutoContinue(cur)) dbgCallModel();
+  }, 0);
 }
 
 function dbgAppendToolCalls(s, step) {
   const calls = step.toolCalls || [];
   if (!calls.length) return;
+  const auto = [];
   for (const tc of calls) {
     const name = (tc.function && tc.function.name) || tc.name || 'tool';
     const args = (tc.function && tc.function.arguments) || '';
@@ -2669,34 +4010,149 @@ function dbgAppendToolCalls(s, step) {
       toolCallId: tc.id || '',
       toolArgs: args,
       command: cmd,
-      content: name + ' ' + cmd + (hit ? '\nbreakpoint: пауза' : '\nbreakpoint: можно было бы не останавливаться (пока песочницы нет — всё равно ждём вас)'),
+      content: name + ' ' + cmd,
       status: 'paused',
       breakHit: hit,
     });
+    if (!hit) auto.push(s.steps.length - 1);
   }
+  dbgEnsureFs(s);
+  for (const i of auto) {
+    const st = s.steps[i];
+    const res = vbashExec(s.fs, st.command || '');
+    dbgApplyToolResult(s, i, {
+      source: 'exec',
+      stdout: res.stdout,
+      stderr: res.stderr,
+      exit: res.exit,
+      content: formatToolOut(res),
+      status: 'done',
+    });
+  }
+}
+
+function dbgRunTool(i) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_call' || st.status !== 'paused') return;
+  const res = vbashExec(dbgEnsureFs(s), st.command || '');
+  dbgApplyToolResult(s, i, {
+    source: 'exec',
+    stdout: res.stdout,
+    stderr: res.stderr,
+    exit: res.exit,
+    content: formatToolOut(res),
+    status: 'done',
+  });
+  saveDbg();
+  renderDbgTrace();
+  dbgKickRun(s);
 }
 
 function dbgFinishTool(i, kind) {
   const s = dbgCurrent();
   const st = s && s.steps[i];
   if (!st || st.type !== 'tool_call' || st.status !== 'paused') return;
-  const result = kind === 'skip'
-    ? '[skipped by debugger — command was not executed]'
-    : (st.mockStdout || '[not executed: sandbox not connected]');
-  st.status = kind === 'skip' ? 'skipped' : 'done';
-  s.steps.push({
-    id: uid(),
-    type: 'tool_result',
-    at: now(),
-    toolCallId: st.toolCallId,
-    toolName: st.toolName,
-    content: result,
-    status: kind === 'skip' ? 'skipped' : 'done',
+  if (kind === 'skip') {
+    dbgApplyToolResult(s, i, {
+      source: 'skip',
+      content: '[skipped by debugger — command was not executed]',
+      stdout: '',
+      stderr: '',
+      exit: 0,
+      status: 'skipped',
+    });
+    saveDbg();
+    renderDbgTrace();
+    dbgKickRun(s);
+    return;
+  }
+  dbgRunTool(i);
+}
+
+function dbgOpenMock(i) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_call' || st.status !== 'paused') return;
+  st.mockOpen = true;
+  saveDbg();
+  renderDbgTrace();
+  const ta = $('dbgTrace') && $('dbgTrace').querySelector(`article[data-i="${i}"] textarea[data-mock-out]`);
+  if (ta) ta.focus();
+}
+
+function dbgOpenEditResult(i) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_result' || !dbgUnsentResultIndexes(s).includes(i)) return;
+  st.editOpen = true;
+  saveDbg();
+  renderDbgTrace();
+  const ta = $('dbgTrace') && $('dbgTrace').querySelector(`article[data-i="${i}"] textarea[data-mock-out]`);
+  if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+}
+
+function dbgApplyEditResult(i, article) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_result') return;
+  const ta = article && article.querySelector('[data-mock-out]');
+  const ex = article && article.querySelector('[data-mock-exit]');
+  const stdout = ta ? ta.value : '';
+  const exit = ex ? Math.max(0, Math.min(255, Number(ex.value) || 0)) : 0;
+  st.stdout = stdout;
+  st.stderr = '';
+  st.exit = exit;
+  st.content = formatToolOut({ stdout, stderr: '', exit });
+  st.source = 'mock';
+  st.status = 'done';
+  st.editOpen = false;
+  saveDbg();
+  renderDbgTrace();
+}
+
+function dbgRewindResult(i) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_result' || !dbgUnsentResultIndexes(s).includes(i)) return;
+  let callIdx = -1;
+  for (let j = i - 1; j >= 0; j--) {
+    const c = s.steps[j];
+    if (c.type === 'tool_call' && c.toolCallId === st.toolCallId) { callIdx = j; break; }
+    if (c.type === 'model') break;
+  }
+  const wasExec = st.source === 'exec';
+  s.steps.splice(i, 1);
+  if (callIdx >= 0 && s.steps[callIdx]) {
+    s.steps[callIdx].status = 'paused';
+    s.steps[callIdx].mockOpen = false;
+  }
+  saveDbg();
+  renderDbgTrace();
+  toast(wasExec
+    ? 'Команда снова на паузе. Песочница уже могла измениться — stdout можно подменить руками.'
+    : 'Команда снова на паузе.');
+}
+
+function dbgApplyMock(i, article) {
+  const s = dbgCurrent();
+  const st = s && s.steps[i];
+  if (!st || st.type !== 'tool_call' || st.status !== 'paused') return;
+  const ta = article && article.querySelector('[data-mock-out]');
+  const ex = article && article.querySelector('[data-mock-exit]');
+  const stdout = ta ? ta.value : '';
+  const exit = ex ? Math.max(0, Math.min(255, Number(ex.value) || 0)) : 0;
+  dbgApplyToolResult(s, i, {
+    source: 'mock',
+    stdout,
+    stderr: '',
+    exit,
+    content: formatToolOut({ stdout, stderr: '', exit }),
+    status: 'done',
   });
   saveDbg();
   renderDbgTrace();
-  const pending = s.steps.filter((x) => x.type === 'tool_call' && x.status === 'paused');
-  if (!pending.length && s.stopMode === 'run') dbgCallModel();
+  dbgKickRun(s);
 }
 
 $('modeChat').addEventListener('click', () => setUiMode('chat'));
@@ -2716,14 +4172,58 @@ $('dbgReplay').addEventListener('click', () => {
   toast('Replay: следующим этапом. С шага ' + $('dbgReplayFrom').value + ' моделью ' + ($('model').value || '—'));
 });
 $('dbgContinue').addEventListener('click', () => dbgCallModel());
+$('dbgInterrupt').addEventListener('click', () => dbgInterruptFlow());
 $('dbgTrace').addEventListener('click', (e) => {
+  const copyBtn = e.target.closest('[data-act="copy-json"]');
+  if (copyBtn) {
+    const article = copyBtn.closest('[data-i]');
+    const s = dbgCurrent();
+    const st = s && article ? s.steps[Number(article.dataset.i)] : null;
+    if (st) {
+      copyLogJson(copyBtn.dataset.json, {
+        request: st.request,
+        meta: st.meta,
+        assistant: { content: st.content },
+        content: st.content,
+        reasoning: st.reasoning,
+        toolCalls: st.toolCalls,
+      });
+    }
+    return;
+  }
   const btn = e.target.closest('[data-dbg]');
   if (!btn) return;
   const act = btn.dataset.dbg;
   const i = Number(btn.dataset.i);
+  if (act === 'fs-reset') {
+    const s = dbgCurrent();
+    if (!s) return;
+    if (!confirm('Сбросить виртуальную файловую систему сессии?')) return;
+    s.fs = newDbgFs();
+    saveDbg();
+    renderDbgTrace();
+    toast('Песочница сброшена');
+    return;
+  }
   if (act === 'skip') dbgFinishTool(i, 'skip');
-  else if (act === 'run') toast('Песочница bash ещё не подключена — пока только пропуск или ручной результат');
-  else if (act === 'mock') toast('Подмена stdout — следующим этапом');
+  else if (act === 'run') dbgRunTool(i);
+  else if (act === 'mock') dbgOpenMock(i);
+  else if (act === 'mock-apply') dbgApplyMock(i, btn.closest('article'));
+  else if (act === 'mock-cancel') {
+    const s = dbgCurrent();
+    const st = s && s.steps[i];
+    if (st) { st.mockOpen = false; saveDbg(); renderDbgTrace(); }
+  }
+  else if (act === 'edit-result') dbgOpenEditResult(i);
+  else if (act === 'edit-apply') dbgApplyEditResult(i, btn.closest('article'));
+  else if (act === 'edit-cancel') {
+    const s = dbgCurrent();
+    const st = s && s.steps[i];
+    if (st) { st.editOpen = false; saveDbg(); renderDbgTrace(); }
+  }
+  else if (act === 'rewind') dbgRewindResult(i);
+  else if (act === 'interrupt') dbgInterruptFlow();
+  else if (act === 'lamp') dbgToggleLamp(i);
   else if (act === 'call') dbgCallModel();
 });
 
@@ -2808,7 +4308,7 @@ $('chatTitle').addEventListener('input', () => {
   loadErrors();
   await checkHealth();
   loadStore();
-  loadDbg();
+  await loadDbg();
   if (!current().model && health.model) current().model = health.model;
   if (!current().systemPrompt && health.defaultSystemPrompt) current().systemPrompt = health.defaultSystemPrompt;
   renderChatList();
