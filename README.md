@@ -1,5 +1,8 @@
 # Web AI Chat на Golang
 
+> **Актуально для разработки:** см. [DEVELOPMENT.md](DEVELOPMENT.md)  
+> Рабочая ветка отладчика: `agent-debugger`. Этот README описывает ранний чат и частично устарел.
+
 Простой и красивый веб-чат с моделью ИИ (Grok / любая OpenAI-compatible) на чистом Go.
 
 ## Возможности
